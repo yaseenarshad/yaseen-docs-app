@@ -1,4 +1,5 @@
 import { MAX_FILE_BYTES, type ImageDownloadResponse } from '@shared/types'
+import { isRendererHost } from '../rendererUrl'
 import { BridgeFailure } from './fsUtils'
 import { requireRequest, str } from './validate'
 
@@ -45,6 +46,7 @@ export async function downloadImage(raw: unknown, fetch: Fetch): Promise<ImageDo
     throw new BridgeFailure('BAD_REQUEST', 'that is not a web address')
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new BridgeFailure('BAD_REQUEST', 'only http and https links can be downloaded')
+  if (isRendererHost(url.hostname)) throw new BridgeFailure('BAD_REQUEST', 'only http and https links can be downloaded')
   let response: Response
   try {
     response = await fetch(url.toString(), { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' })
@@ -52,8 +54,18 @@ export async function downloadImage(raw: unknown, fetch: Fetch): Promise<ImageDo
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new BridgeFailure('OFFLINE', 'the website took too long to answer')
     throw new BridgeFailure('OFFLINE', 'the website could not be reached')
   }
-  // A redirect may not land anywhere but the web.
-  if (response.url !== '' && !/^https?:/i.test(response.url)) throw new BridgeFailure('BAD_REQUEST', 'the link went somewhere that is not a web address')
+  // A redirect may not land anywhere but the web (and never onto the app's own virtual host).
+  if (response.url !== '') {
+    let landed: URL
+    try {
+      landed = new URL(response.url)
+    } catch {
+      throw new BridgeFailure('BAD_REQUEST', 'the link went somewhere that is not a web address')
+    }
+    if ((landed.protocol !== 'http:' && landed.protocol !== 'https:') || isRendererHost(landed.hostname)) {
+      throw new BridgeFailure('BAD_REQUEST', 'the link went somewhere that is not a web address')
+    }
+  }
   if (!response.ok) throw new BridgeFailure('PROVIDER_FAILED', `the website answered ${response.status}`)
   const mimeType = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
   if (!mimeType.startsWith('image/')) throw new BridgeFailure('UNSUPPORTED_TYPE', 'that link is not a picture')

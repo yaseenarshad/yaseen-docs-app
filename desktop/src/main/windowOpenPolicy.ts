@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions } from 'electron'
 import { FILES_PREVIEW_FRAME, type OpenLinkRequest } from '@shared/types'
 import { isExternalLinkProtocol } from './fs/openLink'
+import { isRendererHost } from './rendererUrl'
 
 export type LinkOpener = (req: OpenLinkRequest) => Promise<void>
 
@@ -22,7 +23,8 @@ export function createWindowOpenHandler(open: LinkOpener, filesPreview = false) 
   return ({ url, frameName }: { url: string; frameName?: string }): WindowOpenAnswer => {
     if (filesPreview && url === 'about:blank' && frameName === FILES_PREVIEW_FRAME) return { action: 'allow', overrideBrowserWindowOptions: FILES_PREVIEW_OPTIONS }
     try {
-      if (isExternalLinkProtocol(new URL(url).protocol)) void open({ href: url }).catch(() => undefined)
+      const parsed = new URL(url)
+      if (isExternalLinkProtocol(parsed.protocol) && !isRendererHost(parsed.hostname)) void open({ href: url }).catch(() => undefined)
     } catch {
       // Malformed and relative popup URLs are denied without an OS side effect.
     }

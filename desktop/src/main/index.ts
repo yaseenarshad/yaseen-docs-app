@@ -1,4 +1,5 @@
-import { rendererUrlFor } from './rendererUrl'
+import { DEFAULT_RENDERER_URL, isRendererHost, rendererUrlFor, resolveRendererFile } from './rendererUrl'
+import { MIGRATE_STORAGE_PATH, migrateOriginStorage } from './migrateOriginStorage'
 import { startAutomationServer, type AutomationServer } from '../automation/server'
 import { prepareAutomation } from './automation'
 import { registerAutomationIpc } from './ipc/automation'
@@ -332,7 +333,7 @@ const manager = createWindowManager(store, {
     // `<renderer>?win=<id>` so the renderer can ask `window.identity()` who it is.
     // A Files window loads from an origin of its own (YAZ-3357).
     const files = entry.kind === 'files'
-    const url = rendererUrlFor(process.env.ELECTRON_RENDERER_URL ?? 'app://yaseen/index.html', files)
+    const url = rendererUrlFor(process.env.ELECTRON_RENDERER_URL ?? DEFAULT_RENDERER_URL, files)
     url.searchParams.set('win', entry.id)
     // The perf harness's short sleep clock (YAZ-3737 5A, long-day-open), in seconds: e2e runs only, never a real one.
     if (process.env.YASEEN_DOCS_E2E === '1' && process.env.YASEEN_DOCS_TAB_SLEEP_SECONDS) url.searchParams.set('sleepSeconds', process.env.YASEEN_DOCS_TAB_SLEEP_SECONDS)
@@ -418,7 +419,7 @@ const HOST_BUNDLE_PATH = app.isPackaged ? join(app.getAppPath(), '..', '..', '..
 /** The updater (YAZ-2976 D2): one per app, so every window gets the same state (S20). `start()` runs on `ready`. */
 const updater = createUpdater(
   {
-    fetch: (url, init) => net.fetch(url, init),
+    fetch: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
     run: runFile,
     spawnDetached,
     userData: app.getPath('userData'),
@@ -527,11 +528,38 @@ app.whenReady().then(() => {
     manager.appZoomChanged(before, factor)
     for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.setZoomFactor(factor)
   })
+  const serveRendererFile = async (pathname: string): Promise<Response> => {
+    const resolved = resolveRendererFile(RENDERER_DIR, pathname)
+    if ('status' in resolved) return new Response(null, { status: resolved.status })
+    try {
+      const info = await stat(resolved.file)
+      if (!info.isFile()) return new Response(null, { status: 404 })
+      return await net.fetch(pathToFileURL(resolved.file).toString())
+    } catch {
+      return new Response(null, { status: 404 })
+    }
+  }
+  const MIGRATE_HTML = '<!doctype html>'
+  // Standard secure virtual origin (`https://yaseen.localhost` / `https://files.yaseen.localhost`, YAZ-6749):
+  // Electron 45 macOS App Shim processes (`app_shim_loader`) do not register custom `app:` as a standard scheme,
+  // so HTML5 drag `StartDrag` over `remote_cocoa.mojom.WebContentsNSView` fails Mojo Origin validation on `app://`.
+  // Serving the renderer on reserved `https://*.yaseen.localhost` fixes all HTML5 drags in Vault Apps while forwarding
+  // every other HTTPS request transparently.
+  protocol.handle('https', (req) => {
+    const { host, pathname } = new URL(req.url)
+    if (isRendererHost(host)) {
+      if (pathname === MIGRATE_STORAGE_PATH) {
+        return new Response(MIGRATE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+      }
+      return serveRendererFile(pathname)
+    }
+    return net.fetch(req, { bypassCustomProtocolHandlers: true })
+  })
   protocol.handle('app', (req) => {
     const { host, pathname } = new URL(req.url)
     // `app://vault/…` (YAZ-1658): vault images for `<img src>`, resolved by vaultProtocol.ts;
     // `app://drawio/…` (YAZ-3028 D5, Draw's 🔒 YAZ-1802 D4): the diagram editor's OWN origin, every
-    // answer under its no-network CSP; every other host is the renderer bundle, exactly as before.
+    // answer under its no-network CSP.
     if (host === 'vault') return serveVaultImage(req, (u) => net.fetch(u))
     // `app://course-voice/<chapter>/<clip>.m4a` (YAZ-5159): a clip of a course chapter whose downloaded file was checked.
     if (host === COURSE_VOICE_HOST) return courseAudio?.serve(req) ?? new Response(null, { status: 404 })
@@ -542,9 +570,30 @@ app.whenReady().then(() => {
         onNotFound: app.isPackaged ? undefined : (missing) => console.warn(`[drawio] 404 app://drawio${missing} — not in the pruned pack (tools/lib/drawioPack.mjs)`),
       })
     }
-    const file = join(RENDERER_DIR, pathname === '/' ? 'index.html' : pathname)
-    return net.fetch(pathToFileURL(file).toString())
+    if ((host === 'yaseen' || host === 'files') && pathname === MIGRATE_STORAGE_PATH) {
+      return new Response(MIGRATE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+    }
+    return new Response(null, { status: 404 })
   })
+  // One-time top-level localStorage migration from legacy `app://yaseen` & `app://files` (YAZ-6749).
+  // Non-blocking fast no-op on every launch after migration completes.
+  const originStorageMigrated =
+    process.env.ELECTRON_RENDERER_URL === undefined
+      ? (() => {
+          migratingOriginStorage = true
+          return migrateOriginStorage(app.getPath('userData'), () => {
+            const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } })
+            return {
+              loadURL: (u) => win.loadURL(u),
+              executeJavaScript: (code) => win.webContents.executeJavaScript(code),
+              destroy: () => {
+                if (!win.isDestroyed()) win.destroy()
+              },
+            }
+          })
+            .catch((err: unknown) => console.error(`[migrateOriginStorage] failed: ${String(err)}`))
+        })()
+      : Promise.resolve()
   // Menu bar (B3, GRO-2161): the template is pure (menu.ts); only this apply layer touches Menu.
   // Split `clipboardTarget` (all windows, incl. shims) from `hostMenuTarget` (host-owned windows only, YAZ-6626).
   const clipboardTarget = () => pickMenuTargetWindow(BrowserWindow.getFocusedWindow(), BrowserWindow.getAllWindows().filter((w) => !previewPopups.has(w)), lastFocusedWcId)?.webContents
@@ -566,7 +615,7 @@ app.whenReady().then(() => {
     readText: () => clipboard.readText(),
     readHTML: () => readClipboardHtml(),
     revealImage: (src) => revealVaultImage(src, (file) => revealItem({ path: file })),
-    rendererUrl: process.env.ELECTRON_RENDERER_URL ?? 'app://yaseen/index.html',
+    rendererUrl: process.env.ELECTRON_RENDERER_URL ?? DEFAULT_RENDERER_URL,
   })
   const routeVaultToShim = (vaultPath: string): boolean => {
     if (process.platform !== 'darwin' || hiddenE2E || shims === undefined) return false
@@ -1012,14 +1061,18 @@ app.whenReady().then(() => {
     .catch((err: unknown) => console.error(`[cardSkill] the copy failed: ${String(err)}`))
   // The first window waits for the settings folder's first read (YAZ-3276 D4), so a theme that the other Mac
   // changed shows no flash. At most 500 ms: a slow or lost folder never holds up a launch. No folder: at once.
-  void Promise.all([Promise.race([settingsFolder.ready, new Promise((done) => setTimeout(done, 500))]), cardSkillReady]).then(() => {
-    const allLinksRoutedToShims = shimRoutedCount > 0 && asked.length === 0
-    if (!headlessShimHost && !allLinksRoutedToShims) {
-      manager.restore(asked.length > 0 ? asked : store.get().settings.startupWindows)
-    } else if (asked.length > 0) {
-      manager.restore(asked)
-    } else {
-      manager.pruneStaleWindows?.()
+  void Promise.all([Promise.race([settingsFolder.ready, new Promise((done) => setTimeout(done, 500))]), cardSkillReady, originStorageMigrated]).then(() => {
+    try {
+      const allLinksRoutedToShims = shimRoutedCount > 0 && asked.length === 0
+      if (!headlessShimHost && !allLinksRoutedToShims) {
+        manager.restore(asked.length > 0 ? asked : store.get().settings.startupWindows)
+      } else if (asked.length > 0) {
+        manager.restore(asked)
+      } else {
+        manager.pruneStaleWindows?.()
+      }
+    } finally {
+      migratingOriginStorage = false
     }
     links.flush()
     if (process.platform === 'darwin' && app.isPackaged && !hiddenE2E && process.env.YASEEN_DOCS_E2E !== '1') {
@@ -1036,6 +1089,7 @@ app.whenReady().then(() => {
 let quitting = false
 let closingHostOnly = false
 let confirmingHostQuit = false
+let migratingOriginStorage = false
 const readClipboardHtml = async (): Promise<string> => {
   try {
     const items = await clipboard.read()
@@ -1161,7 +1215,7 @@ app.on('before-quit', (event) => {
 // Obsidian quits when its last window closes (its main.js `window-all-closed` handler); so do we —
 // except while macOS App Shims are connected or a `--app-shim-host` launch awaits its initial shim (YAZ-6625 D2).
 app.on('window-all-closed', () => {
-  if ((shims?.connectedCount() ?? 0) > 0 || shims?.isWaitingForFirstShim()) return
+  if (migratingOriginStorage || (shims?.connectedCount() ?? 0) > 0 || shims?.isWaitingForFirstShim()) return
   skipQuitConfirm = true
   app.quit()
 })

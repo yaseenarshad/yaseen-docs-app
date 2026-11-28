@@ -104,6 +104,7 @@ const h = vi.hoisted(() => {
 // Electron sets it in a real app; main reads it at `ready` for the share viewer's place (YAZ-3040).
 Object.defineProperty(process, 'resourcesPath', { value: '/Applications/Yaseen Docs.app/Contents/Resources', configurable: true })
 
+vi.mock('./migrateOriginStorage', () => ({ MIGRATE_STORAGE_PATH: '/__migrate-storage.html', migrateOriginStorage: vi.fn(async () => false) }))
 vi.mock('electron', () => ({
   app: h.app,
   // `on`: the memory meter's heap answers (YAZ-3737 D1).

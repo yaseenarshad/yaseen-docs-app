@@ -202,7 +202,7 @@ export async function launch({ bin, args = [], profile, hidden = false }) {
       await sleep(10)
       list = await fetch(`http://127.0.0.1:${port}/json/list`)
         .then((r) => r.json())
-        .then((all) => all.filter((t) => t.type === 'page' && t.url.startsWith('app://yaseen/')))
+        .then((all) => all.filter((t) => t.type === 'page' && (t.url.startsWith('https://yaseen.localhost/') || t.url.startsWith('app://yaseen/'))))
         .catch(() => []) // the DevTools endpoint is not listening yet
     }
     const userData = await (await main()).ev(`process.mainModule.require('electron').app.getPath('userData')`)
