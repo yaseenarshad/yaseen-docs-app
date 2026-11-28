@@ -14,7 +14,8 @@ import { type Resolver, isEmpty } from '../expr'
 import { type FolderSettings, pageColumnKeys } from '../folderSettings'
 import { NO_READ_ONLY } from '../readOnlyRows'
 import type { Mutate, ViewDef, ViewSet } from '../viewSchema'
-import { CardLine, CardProp, cardLines, cardStyleAttrs } from './cardLines'
+import { CardLine, CardProp, cardLines, cardStyleAttrs, cardStyleInline } from './cardLines'
+import { headerRowStyle } from '../../editor/table/colours'
 import { CardStyleFlyout, type CardStyleWrite } from './CardStyleMenu'
 import { ContextMenuSurface } from '../../components/ContextMenuSurface'
 import { MenuFlyout, useFlyout } from '../../components/Flyout'
@@ -831,11 +832,13 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     const edges = !locked && (from !== null || bar !== undefined)
     // Wrap (D23) wraps a bar's title too (YAZ-5600): its lane is an `auto` row, so it grows and the days' cards move down.
     const className = `view-cal__card${wrap ? ' view-cal__card--wrap' : ''}${bar === undefined ? '' : ` view-cal__bar${bar.cutStart ? ' view-cal__bar--cut-start' : ''}${bar.cutEnd ? ' view-cal__bar--cut-end' : ''}`}${drag?.path === path ? ' view-cal__card--drag' : ''}${resize?.path === path ? ' view-cal__card--resize' : ''}${row.crossed === true ? ' view-cal__card--crossed' : ''}${currentItemClass(windowLink, path)}`
+    const inlineCardStyle = cardStyleInline(row.record.properties)
     const props = {
       className,
       tabIndex: 0,
-      // The page's `color`, `text_color` and `weight` dress the card (YAZ-4906, views.css); a crossed-out card keeps them.
+      // The page's `color`, `text_color` and `weight` dress the card (YAZ-4906, YAZ-6750, views.css); a crossed-out card keeps them.
       ...cardStyleAttrs(row.record.properties),
+      ...(inlineCardStyle !== undefined ? { style: inlineCardStyle } : {}),
       ...(!locked && {
         draggable: true,
         onDragStart: (e: ReactDragEvent<HTMLElement>) => {
@@ -909,7 +912,7 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
       <div
         key={`${path}@${place.days[0]}`}
         {...props}
-        style={{ gridColumn: `${place.bar.col + 1} / span ${place.bar.cols}`, gridRow: place.bar.lane + 2 } as CSSProperties}
+        style={{ ...inlineCardStyle, gridColumn: `${place.bar.col + 1} / span ${place.bar.cols}`, gridRow: place.bar.lane + 2 } as CSSProperties}
         data-bar-days={place.days.join(' ')}
         // Its hover says its days (YAZ-5604 item 8): the whole span on each piece, "Nov 12 – Nov 15 · 4 days".
         title={`${row.record.title} · ${spanDays(place.bar.span.start, place.bar.span.end)}`}
@@ -984,6 +987,7 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
           className="view-cal__week"
           role="row"
           {...headerRowAttrs(shownHead)}
+          style={headerRowStyle(shownHead)}
           onContextMenu={
             onHeaderRow === undefined
               ? undefined

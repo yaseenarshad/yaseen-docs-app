@@ -166,6 +166,11 @@
 :is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-text='pink'] { --table-header-ink: var(--table-text-pink); }
 /* Align (YAZ-4794): Follow column unsets it. The rules that use it (below, `views.css`) apply only where the nearest
    `data-table-header-align` is not `follow`, so a header cell keeps its column's own alignment until someone picks. */
+:is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-color]:not([data-table-header-color^='#']),
+:is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-strength='off'],
+:is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-text='muted'] {
+  --table-header-auto-ink: initial;
+}
 :is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-align='follow'] { --table-header-align: initial; }
 :is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-align='left'] { --table-header-align: left; }
 :is(.app, .milkdown-table-block, .view-table, .header-row-preview, .view-cal__week, .view-style__chip, .super-view)[data-table-header-align='center'] { --table-header-align: center; }
@@ -177,11 +182,17 @@
 .card__sides .card__side th {
   --table-cell-tint: color-mix(in srgb, var(--table-header-hue, var(--crepe-color-on-background, var(--fg))) calc(var(--table-header-strength, 6) * var(--table-header-scale, 1) * 1%), transparent);
   font-weight: var(--table-header-weight, bold);
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor));
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor)));
 }
 .milkdown .ProseMirror .milkdown-table-block:where([data-table-header-color^='#']:not([data-table-header-strength='off'])) th,
 .card__sides .card__side table:where([data-header-color^='#']:not([data-header-strength='off'])) th {
   --table-cell-tint: var(--table-header-hue);
+}
+@container style(--table-header-hex: on) {
+  .milkdown .ProseMirror .milkdown-table-block:where(:not([data-table-header-color]):not([data-table-header-strength='off'])) th,
+  .card__sides .card__side table:where(:not([data-header-color]):not([data-header-strength='off'])) th {
+    --table-cell-tint: var(--table-header-hue);
+  }
 }
 @container style(--table-header-aligned: on) {
   .milkdown .ProseMirror .milkdown-table-block:not([data-table-header-align]) th,
@@ -220,6 +231,11 @@
 :is(.app, .milkdown-table-block)[data-table-subheader-text='blue'] { --table-subheader-ink: var(--table-text-blue); }
 :is(.app, .milkdown-table-block)[data-table-subheader-text='purple'] { --table-subheader-ink: var(--table-text-purple); }
 :is(.app, .milkdown-table-block)[data-table-subheader-text='pink'] { --table-subheader-ink: var(--table-text-pink); }
+:is(.app, .milkdown-table-block)[data-table-subheader-color]:not([data-table-subheader-color^='#']),
+:is(.app, .milkdown-table-block)[data-table-subheader-strength='off'],
+:is(.app, .milkdown-table-block)[data-table-subheader-text='muted'] {
+  --table-subheader-auto-ink: initial;
+}
 :is(.app, .milkdown-table-block)[data-table-subheader-align='follow'] { --table-subheader-align: initial; }
 :is(.app, .milkdown-table-block)[data-table-subheader-align='left'] { --table-subheader-align: left; }
 :is(.app, .milkdown-table-block)[data-table-subheader-align='center'] { --table-subheader-align: center; }

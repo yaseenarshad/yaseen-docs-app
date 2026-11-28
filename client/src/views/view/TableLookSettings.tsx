@@ -102,7 +102,12 @@ function writeHeaderRow(view: ViewDef, next: HeaderRowOwn, settings: Required<He
  * that equals Settings removes the part, as `chooseOwn` does.
  */
 export function setHeaderRowPart(view: ViewDef, part: keyof HeaderRowOwn, value: string, base: Required<HeaderRowOwn> = folderHeaderRow()): void {
-  writeHeaderRow(view, { ...headerRowOfView(view), [part]: value } as HeaderRowOwn, base)
+  const next: HeaderRowOwn = { ...headerRowOfView(view), [part]: value }
+  // Picking a fill colour while strength is 'off' turns the fill back on (YAZ-6750).
+  if (part === 'color' && (next.strength ?? base.strength) === 'off') {
+    next.strength = base.strength === 'off' ? 'light' : base.strength
+  }
+  writeHeaderRow(view, next, base)
 }
 
 /** Does the header row look like any row (YAZ-4793, YAZ-4794): no shade, regular, full text? */

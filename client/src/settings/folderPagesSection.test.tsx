@@ -119,23 +119,19 @@ describe('Settings › Folder pages (YAZ-4585)', () => {
     act(() => inPanel((b) => b.textContent === '3 px').click())
     expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, weekLine: 3 })
     act(() => row('folderPages.dayLine')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
-    act(() => inPanel((b) => b.textContent === 'Teal').click())
-    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, dayLineColor: 'teal' })
-    // Close dayLine's FillPicker panel before opening monthShade's.
-    act(() => row('folderPages.dayLine')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
-    // YAZ-6331: monthShade colour dot and monthLine thickness.
+    act(() => document.body.querySelector<HTMLButtonElement>('.cal-line__panel .colour-grid__dot[aria-label="Cyan"]')!.click())
+    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, dayLineColor: '#00ffff' })
+    // YAZ-6331 / YAZ-6750: monthShade colour dot and monthLine thickness.
     act(() => row('folderPages.monthShade')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
-    act(() => inPanel((b) => b.textContent === 'Blue').click())
-    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, monthShadeColor: 'blue light' })
-    act(() => row('folderPages.monthShade')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
+    act(() => document.body.querySelector<HTMLButtonElement>('.cal-line__panel .colour-grid__dot[aria-label="Blue"]')!.click())
+    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, monthShadeColor: '#0000ff' })
     act(() => row('folderPages.monthLine')!.querySelector<HTMLButtonElement>('.cal-line__thickness')!.click())
     act(() => inPanel((b) => b.textContent === '2 px').click())
     expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, monthLine: 2 })
-    // YAZ-6344: Calendar card style colour dot writes calendarCardColor and clears back to '' via Accent (default).
+    // YAZ-6344 / YAZ-6750: Calendar card style colour dot writes hex calendarCardColor and clears back to '' via Accent (default).
     act(() => row('folderPages.calendarCardStyle')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
-    act(() => inPanel((b) => b.textContent === 'Purple').click())
-    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, calendarCardColor: 'purple light' })
-    act(() => row('folderPages.calendarCardStyle')!.querySelector<HTMLButtonElement>('.cal-line__colour')!.click())
+    act(() => document.body.querySelector<HTMLButtonElement>('.cal-line__panel .colour-grid__dot[aria-label="Purple"]')!.click())
+    expect(written().folderPages).toEqual({ ...DEFAULT_SETTINGS.folderPages, calendarCardColor: '#9900ff' })
   })
 
   it('YAZ-6344: Calendar card style colour dot shows for Soft Accent & White + Bar, hides for Soft Slate & White, and Accent (default) clears to empty string', async () => {

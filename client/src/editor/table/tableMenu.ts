@@ -449,17 +449,23 @@ function rowLookParent(view: EditorView, pos: number, kind: 'header' | 'subheade
     label: kind === 'header' ? 'Header row style' : 'Subheader row style',
     children: [],
     panel: (host, close) => {
+      let dispose: (() => void) | undefined
       const draw = () => {
         const focused = host.contains(document.activeElement) ? document.activeElement!.textContent : null
+        dispose?.()
         host.replaceChildren()
-        fillFlyout(host, headerRowParent(view, pos, kind), close, refresh)
+        dispose = fillFlyout(host, headerRowParent(view, pos, kind), close, refresh)
         if (focused !== null) [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === focused)?.focus({ preventScroll: true })
       }
-      const refresh = (run: () => void) => {
+      const refresh = (run: () => void, redraw = true) => {
         run()
-        draw()
+        if (redraw) draw()
       }
       draw()
+      return () => {
+        dispose?.()
+        dispose = undefined
+      }
     },
   }
 }
@@ -486,7 +492,7 @@ function formatParent(
   fill: MenuParent,
   color: MenuParent,
   text: MenuParent | null,
-  gridFor: (attr: 'fill' | 'color', clear: string, allowAlpha: boolean) => (host: HTMLElement, close: () => void) => void,
+  gridFor: (attr: 'fill' | 'color', clear: string, allowAlpha: boolean) => (host: HTMLElement, close: () => void) => void | (() => void),
 ): MenuParent {
   const row = (action: MenuAction): MenuRow => ({
     label: action.label,
@@ -643,6 +649,7 @@ export function tableMenuSections(view: EditorView, pointer: number | null, kind
     const firstHex = vals.find((v) => v.startsWith('#'))
     grid.render(vals, firstHex !== undefined ? (firstHex as Hex) : '#000000')
     host.append(grid.el)
+    return () => grid.destroy()
   }
   // YAZ-4970 / YAZ-6735: Format › holds Align, Fill (10×8 ColourGrid), Text colour (10×8 ColourGrid), and Wrap.
   const format = formatParent(align, palette('fill', 'Fill', 'No fill', fillSwatch), palette('color', 'Text colour', 'Default colour', textSwatch), kind === 'row' ? null : textParent, gridFor)

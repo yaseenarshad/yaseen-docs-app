@@ -43,7 +43,9 @@ import { tablerIcon, type TablerIcon } from './tableIcons'
 import { setCellsAttr, tableHasSubheads } from './cells'
 import { fillCalendarDay, goToNow, minutesOf, missingDayTimes, nowPlace, setTimeSlots } from './tableCalendar'
 import { calendarDaySetting, cellNoteButtonSetting, headerRowSetting, stickyHeaderSetting, stickySubheadersSetting, subheaderRowSetting, textInCellsSetting, timeFormatSetting } from './timeFormatSetting'
-import { capital, headerSwatch, pickHeaderCustomColour } from './colours'
+import { capital, headerSwatch } from './colours'
+import { ColourGrid } from '../colourGrid'
+import type { Hex } from '../../lib/colour'
 import { CELL_ALIGNS, VALIGNS, type TableAttrs } from './tableStyle'
 import { superRule, turnBackPlain, turnIntoSuper } from './super/superTables'
 
@@ -128,10 +130,11 @@ export const swatchIcon = (background: string) => (): SVGElement => {
  * the same row as its "Header row style ›" / "Subheader row style ›" panel (`tableMenu.ts`, YAZ-4899).
  */
 export function headerRowParent(view: EditorView, pos: number, kind: 'header' | 'subheader'): MenuRow {
-  const own = (view.state.doc.nodeAt(pos)?.attrs[kind] ?? {}) as HeaderRowOwn
   const settings = kind === 'header' ? headerRowSetting(view) : subheaderRowSetting(view)
   const fallback: Required<HeaderRowOwn> = { ...settings, text: settings.text ?? 'full' }
-  const shown = { ...fallback, ...headerRowOwn(own) }
+  const readOwn = (): HeaderRowOwn => headerRowOwn((view.state.doc.nodeAt(pos)?.attrs[kind] ?? {}) as HeaderRowOwn)
+  const readShown = () => ({ ...fallback, ...readOwn() })
+  const shown = readShown()
   const set = (next: HeaderRowOwn) => {
     for (const p of HEADER_ROW_PARTS) if (next[p] === fallback[p]) delete next[p]
     setTable(view, pos, { [kind]: next })
@@ -141,22 +144,26 @@ export function headerRowParent(view: EditorView, pos: number, kind: 'header' | 
     label: headerRowLabel(value),
     icon: part === 'color' || (part === 'text' && value !== 'muted' && value !== 'full') ? swatchIcon(headerSwatch(value)) : undefined,
     hint: shown[part] === value ? '✓' : undefined,
-    run: () => set({ ...headerRowOwn(own), [part]: value }),
+    run: () => set({ ...readOwn(), [part]: value }),
   })
   const parts = Object.fromEntries(HEADER_ROW_PARTS.map((part) => [part, HEADER_ROW_CHOICES[part].map((value) => pick(part, value))])) as Record<keyof HeaderRowOwn, MenuRow[]>
   // YAZ-4793: one pick makes the row look like any other row (no shade, regular, full text); a second pick hands the
   // three parts back to Settings.
-  const plain = shown.strength === 'off' && shown.weight === 'regular' && shown.text === 'full'
+  const isPlain = (s: Required<HeaderRowOwn>) => s.strength === 'off' && s.weight === 'regular' && s.text === 'full'
+  const plain = isPlain(shown)
   const plainRow: MenuRow = {
     label: 'Plain, like any row',
     hint: plain ? '✓' : undefined,
     run: () => {
-      const next: HeaderRowOwn = { ...headerRowOwn(own) }
-      if (plain) {
+      const latestOwn = readOwn()
+      const next: HeaderRowOwn = { ...latestOwn }
+      if (isPlain({ ...fallback, ...latestOwn })) {
         delete next.strength
         delete next.weight
         delete next.text
-      } else Object.assign(next, { strength: 'off', weight: 'regular', text: 'full' } satisfies HeaderRowOwn)
+      } else {
+        Object.assign(next, { strength: 'off', weight: 'regular', text: 'full' } satisfies HeaderRowOwn)
+      }
       set(next)
     },
   }
@@ -171,33 +178,73 @@ export function headerRowParent(view: EditorView, pos: number, kind: 'header' | 
     hint: ownSticky === value ? '✓' : undefined,
     run: () => setTable(view, pos, { [attr]: value }),
   }))
-  const customRow = (part: 'color' | 'text'): MenuRow => {
-    const current = shown[part]
-    const isHex = typeof current === 'string' && current.startsWith('#')
-    return {
-      label: 'Custom colour…',
-      icon: isHex ? swatchIcon(current) : undefined,
-      hint: isHex ? '✓' : undefined,
-      run: () => pickHeaderCustomColour(view, pos, kind, part, isHex ? (current as `#${string}`) : '#000000'),
-    }
+  const isHex = (v: unknown): v is Hex => typeof v === 'string' && /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)
+  const renderFillTab = (host: HTMLElement, _close: () => void, refresh?: (run: () => void, redraw?: boolean) => void, onResize?: () => void) => {
+    const cur = { ...fallback, ...readOwn() }
+    const runSet = (next: HeaderRowOwn) => (refresh ? refresh(() => set(next), false) : set(next))
+    const grid = new ColourGrid(document, {
+      noneLabel: 'No fill',
+      allowAlpha: true,
+      defaultBoxHex: () => {
+        const latest = { ...fallback, ...readOwn() }.color
+        return isHex(latest) ? latest : '#000000'
+      },
+      onPick: (picked) => {
+        const latestOwn = readOwn()
+        const latestShown = { ...fallback, ...latestOwn }
+        const next: HeaderRowOwn = { ...latestOwn, color: picked as HeaderRowOwn['color'] }
+        if (latestShown.strength === 'off') next.strength = fallback.strength === 'off' ? 'light' : fallback.strength
+        runSet(next)
+        grid.render([picked], isHex(picked) ? picked : '#000000')
+      },
+      onClear: () => {
+        const next: HeaderRowOwn = { ...readOwn(), strength: 'off' }
+        delete next.color
+        runSet(next)
+        grid.render([], '#000000')
+      },
+      onResize,
+    })
+    grid.render(cur.strength === 'off' ? [] : [cur.color], isHex(cur.color) ? cur.color : '#000000')
+    host.appendChild(grid.el)
+    return () => grid.destroy()
+  }
+  const renderTextTab = (host: HTMLElement, _close: () => void, refresh?: (run: () => void, redraw?: boolean) => void, onResize?: () => void) => {
+    const cur = { ...fallback, ...readOwn() }
+    const runSet = (next: HeaderRowOwn) => (refresh ? refresh(() => set(next), false) : set(next))
+    const grid = new ColourGrid(document, {
+      noneLabel: 'Default text',
+      allowAlpha: false,
+      extraRow: { items: [{ key: 'muted', label: 'Muted', value: 'muted', swatch: 'var(--fg-muted)', isLight: false }] },
+      defaultBoxHex: () => {
+        const latest = { ...fallback, ...readOwn() }.text
+        return isHex(latest) ? latest : '#000000'
+      },
+      onPick: (picked) => {
+        runSet({ ...readOwn(), text: picked as HeaderRowOwn['text'] })
+        grid.render([picked], isHex(picked) ? picked : '#000000')
+      },
+      onClear: () => {
+        runSet({ ...readOwn(), text: 'full' })
+        grid.render([], '#000000')
+      },
+      onResize,
+    })
+    grid.render(cur.text === 'full' ? [] : [cur.text], isHex(cur.text) ? cur.text : '#000000')
+    host.appendChild(grid.el)
+    return () => grid.destroy()
   }
   return {
     label: kind === 'header' ? 'Header row' : 'Subheader row',
     run: () => {},
-    // A pick keeps the flyout open, so colour, strength and text go in one visit (YAZ-4774 demo).
+    // A pick keeps the flyout open, so colour, weight and text go in one visit (YAZ-4774 demo).
     stay: true,
     switches: [{ label: 'Sticky', options: sticky }],
-    // YAZ-4794 demo ("holy shite thats a long flyout"): Plain on top, then Fill · Text · Style tabs, as Fill's Cell · Row · Column. YAZ-4794: Text is "Text colour"
-    // (Muted, Full, then the eight colours' swatches) and Align follows it; Color is "Fill colour" beside it.
+    // Unified Google Docs 10×8 ColourGrid on Fill & Text tabs (YAZ-6750, Option 1 — no redundant Strength bar).
     children: [[plainRow]],
     tabs: [
-      {
-        label: 'Fill',
-        // Strength as a short switch, as the folder table's (YAZ-4794 demo: "shouldnt it follow?").
-        bar: parts.strength,
-        children: [parts.color, [customRow('color')]],
-      },
-      { label: 'Text', children: [parts.text, [customRow('text')]] },
+      { label: 'Fill', children: [], render: renderFillTab },
+      { label: 'Text', children: [], render: renderTextTab },
       { label: 'Style', headings: ['Weight', 'Align'], children: [parts.weight, parts.align] },
     ],
   }

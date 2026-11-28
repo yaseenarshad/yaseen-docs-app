@@ -51,6 +51,14 @@ export function calendarCardColorVars(value: ColorStrengthValue | null): Record<
       '--cal-card-hover-wash': '48%',
     }
   }
+  if (value.color.startsWith('#')) {
+    return {
+      '--cal-card-accent': value.color,
+      '--cal-card-fill-wash': '14%',
+      '--cal-card-border-wash': '36%',
+      '--cal-card-hover-wash': '62%',
+    }
+  }
   const accent = value.color === 'gray' ? 'var(--fg-muted)' : `var(--table-fill-solid-${value.color})`
   const fill = value.strength === 'light' ? '8%' : value.strength === 'medium' ? '14%' : '22%'
   const border = value.strength === 'light' ? '24%' : value.strength === 'medium' ? '36%' : '50%'
@@ -294,6 +302,9 @@ export const monthShadeColorOf = (view: Pick<ViewDef, 'monthShadeColor'>): Color
  * - Other colours: Light 4%, Medium 8%, Strong 14% of `--table-fill-solid-<color>` over `--bg`.
  */
 export function monthShadeCss({ color, strength }: ColorStrengthValue): string {
+  if (color.startsWith('#')) {
+    return color.length === 9 ? color : `color-mix(in srgb, ${color} 10%, var(--bg))`
+  }
   if (color === 'gray') {
     const pct = strength === 'light' ? 2 : strength === 'medium' ? 4 : 7
     return `color-mix(in srgb, var(--fg) ${pct}%, var(--bg))`
@@ -448,6 +459,7 @@ export const calLineColor = (value: unknown): ColorStrengthValue => readColorStr
  * the same black in dark mode, as the header row's Black is (`table.css` has one `--table-fill-solid-black`).
  */
 export function calLineCss({ color, strength }: ColorStrengthValue, width: number): string {
+  if (color.startsWith('#')) return color
   if (color === 'gray') {
     if (strength === 'light') return 'color-mix(in srgb, var(--border) 50%, transparent)'
     return strength === 'strong' || width > 1 ? 'color-mix(in srgb, var(--border) 55%, var(--fg-muted))' : 'var(--border)'

@@ -106,6 +106,10 @@ export function applySubheads(table: HTMLTableElement, style: TableStyle): void 
     if (part === 'color' && value.startsWith('#')) table.style.setProperty('--table-subheader-hue', value)
     if (part === 'text' && value.startsWith('#')) table.style.setProperty('--table-subheader-ink', value)
   }
+  if (style.subheader?.color?.startsWith('#') && style.subheader.strength !== 'off' && (style.subheader.text === undefined || style.subheader.text === 'full')) {
+    const tone = fillTone(style.subheader.color)
+    table.style.setProperty('--table-subheader-auto-ink', tone === null ? 'initial' : tone === 'dark' ? '#ffffff' : '#1e1e1e')
+  }
   if (style.sticky !== undefined) table.setAttribute('data-sticky-subheaders', style.sticky ? 'on' : 'off')
   if (subheads.length === 0) return
   table.setAttribute('data-subheads', '')
@@ -144,6 +148,10 @@ export function applyTableMarks(table: HTMLTableElement, style: TableStyle, opti
     table.setAttribute(`data-header-${part}`, value)
     if (part === 'color' && value.startsWith('#')) table.style.setProperty('--table-header-hue', value)
     if (part === 'text' && value.startsWith('#')) table.style.setProperty('--table-header-ink', value)
+  }
+  if (style.header?.color?.startsWith('#') && style.header.strength !== 'off' && (style.header.text === undefined || style.header.text === 'full')) {
+    const tone = fillTone(style.header.color)
+    table.style.setProperty('--table-header-auto-ink', tone === null ? 'initial' : tone === 'dark' ? '#ffffff' : '#1e1e1e')
   }
   applySubheads(table, style)
 

@@ -1,6 +1,7 @@
 import { type CSSProperties, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, Fragment, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useUnit } from '../../vault/unitWord'
 import { headerRowAttrs, IMAGE_SIZE_DEFAULT, type IndexRecord, type PropertiesResponse } from '@shared/types'
+import { headerRowStyle } from '../../editor/table/colours'
 import { type FilterNode, type ViewSet, type ViewDef, type Mutate, shownGroupLevels, groupDepthOf, groupIndentOf, groupLineStyleOf, groupLinesOf, headerRowOfView, MAX_GROUP_INDENT_LEVELS, MAX_GROUP_LEVELS } from '../viewSchema'
 import { type GroupSpan, groupLinesHover, groupSpans, groupThread, holdersOf, measureGroupGuides, stuckDistance, windowedGuide, windowedLine } from './groupGuides'
 import { belongsToTitles, cellLinkCandidates } from '../../links/folderLinks'
@@ -2069,7 +2070,7 @@ export function TableView({ def, view, viewIndex, records, rows, groups, collaps
         {columnRules !== '' && <style>{columnRules}</style>}
         <table
           className="view-table"
-          // YAZ-4774: the view's own header row parts; the rest are Settings' (on `.app`).
+          // YAZ-4774, YAZ-6750: the view's own header row parts; the rest are Settings' (on `.app`).
           {...headerRowAttrs(headerRowOfView(view))}
           data-table-id={tableId}
           data-live-parting={live.parting ? '' : undefined}
@@ -2077,7 +2078,7 @@ export function TableView({ def, view, viewIndex, records, rows, groups, collaps
           data-sticky-groups={stickyGroups ? '' : undefined}
           data-group-lines={groupLines !== 'off' ? groupLines : undefined}
           data-group-line-style={threaded ? 'thread' : undefined}
-          style={{ width: gutterWidth + keys.reduce((w, k) => w + widthOf(k), 0), '--view-table-row-h': `${rowH}px`, '--view-group-indent': `${groupIndentOf(view)}px` } as CSSProperties}
+          style={{ ...headerRowStyle(headerRowOfView(view)), width: gutterWidth + keys.reduce((w, k) => w + widthOf(k), 0), '--view-table-row-h': `${rowH}px`, '--view-group-indent': `${groupIndentOf(view)}px` } as CSSProperties}
           onKeyDown={onKeyDown}
           // The fill handle follows the focused cell when there is no selection (D61): placed on the DOM, no render.
           onFocus={onTableFocus}

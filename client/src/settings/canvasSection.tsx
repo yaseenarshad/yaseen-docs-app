@@ -19,7 +19,9 @@
  * toolbar in the engine is the one place they are changed.
  */
 import type { ReactNode } from 'react'
-import { DEFAULT_CANVAS_PREFS, FOLD_ARROW_MIN_SIZE_MAX, FOLD_ARROW_MIN_SIZE_MIN, FOLD_ARROW_SIZE_MAX, FOLD_ARROW_SIZE_MIN, FONT_FAMILY_OPTIONS, NEW_TEXT_SCREEN_SIZE_MAX, NEW_TEXT_SCREEN_SIZE_MIN, NEW_TEXT_WRAP_MARGIN_MAX, SNAP_COLOR_PRESETS, type CanvasPrefs, type NewElementStyleMode, type FoldArrowMode, type FoldArrowThickness, type Roughness, type SelectOn, type SettingsState, type SnapGapStyle, type TextAlign, type TextEdgeDoubleClickMode } from '@shared/types'
+import { DEFAULT_CANVAS_PREFS, FOLD_ARROW_MIN_SIZE_MAX, FOLD_ARROW_MIN_SIZE_MIN, FOLD_ARROW_SIZE_MAX, FOLD_ARROW_SIZE_MIN, FONT_FAMILY_OPTIONS, NEW_TEXT_SCREEN_SIZE_MAX, NEW_TEXT_SCREEN_SIZE_MIN, NEW_TEXT_WRAP_MARGIN_MAX, type CanvasPrefs, type NewElementStyleMode, type FoldArrowMode, type FoldArrowThickness, type Roughness, type SelectOn, type SettingsState, type SnapGapStyle, type TextAlign, type TextEdgeDoubleClickMode } from '@shared/types'
+import { ColourSwatchDropdown } from '../components/ColourGridControl'
+import type { Hex } from '../lib/colour'
 import { Segmented, Select, Stepper } from './controls'
 import { DIAGRAM_DARK_COLORS_OPTIONS, DRAWING_POSITION_OPTIONS, EMBED_REST_OPTIONS, newBoardFolderOptions, newPageDrawingOptions, ON_OFF_OPTIONS, type Option } from './options'
 import { unit } from './unitLabel'
@@ -60,15 +62,6 @@ const SNAP_GAP_STYLE_OPTIONS: readonly Option<SnapGapStyle>[] = [
   { value: 'bracket', label: 'Bracket only' },
   { value: 'band', label: 'Shaded band' },
 ]
-
-const SNAP_COLOR_NAMES: Record<string, string> = {
-  '#e024a7': 'Magenta',
-  '#3b82f6': 'Blue',
-  '#10b981': 'Green',
-  '#f97316': 'Orange',
-  '#ef4444': 'Red',
-  '#8b5cf6': 'Purple',
-}
 
 function snapPillTextColor(hex: string): string {
   const m = /^#([0-9a-fA-F]{6})$/.exec(hex)
@@ -240,28 +233,16 @@ export const CANVAS_SECTION: SettingsSection = {
             const value = (settings.canvas.snapColor ?? DEFAULT_CANVAS_PREFS.snapColor).toLowerCase()
             const isDefault = value === DEFAULT_CANVAS_PREFS.snapColor
             return (
-              <span className="settings__band-colours" role="radiogroup" aria-label="Snap guide color">
-                {SNAP_COLOR_PRESETS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    role="radio"
-                    aria-checked={value === hex}
-                    aria-label={SNAP_COLOR_NAMES[hex] ?? hex}
-                    title={SNAP_COLOR_NAMES[hex] ?? hex}
-                    className="settings__band-colour"
-                    onClick={() => onChange(write(settings, { snapColor: hex }))}
-                  >
-                    <span className="settings__band-swatch" style={{ background: hex }} aria-hidden />
-                  </button>
-                ))}
-                <input
-                  type="color"
-                  className="settings__color"
-                  aria-label="Custom snap guide color"
-                  title={`Custom color (${value})`}
+              <span className="settings__band-colours">
+                <ColourSwatchDropdown
+                  label="Snap guide color"
                   value={value}
-                  onChange={(e) => onChange(write(settings, { snapColor: e.target.value.toLowerCase() }))}
+                  swatch={value}
+                  noneLabel="Default (Magenta)"
+                  allowAlpha={false}
+                  defaultBoxHex={DEFAULT_CANVAS_PREFS.snapColor as Hex}
+                  onPick={(hex) => onChange(write(settings, { snapColor: hex.toLowerCase() }))}
+                  onClear={() => onChange(write(settings, { snapColor: DEFAULT_CANVAS_PREFS.snapColor }))}
                 />
                 {!isDefault && (
                   <button

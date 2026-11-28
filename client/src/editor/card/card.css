@@ -619,7 +619,7 @@
   font-weight: var(--table-header-weight, bold);
 }
 .card__sides .card__table:not(.page-table) > table[data-header-text] th {
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor));
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor)));
 }
 /* The table's own Align wins over Settings' (`--table-header-aligned` off: the nearest wins, as a page table's) and
    over each header cell's own, as on the page. The subheader rows' the same. */
@@ -634,10 +634,15 @@
 .card__sides .card__table:not(.page-table) > table td[data-subhead] {
   --table-cell-tint: color-mix(in srgb, var(--table-subheader-hue, var(--crepe-color-on-background, var(--fg))) calc(var(--table-subheader-strength, 12) * var(--table-subheader-scale, 1) * 1%), transparent);
   font-weight: var(--table-subheader-weight, bold);
-  color: var(--table-subheader-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-subheader-mute, 0) * 100%), currentColor));
+  color: var(--table-subheader-ink, var(--table-subheader-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-subheader-mute, 0) * 100%), currentColor)));
 }
 .card__sides .card__table:not(.page-table) > table:where([data-subheader-color^='#']:not([data-subheader-strength='off'])) td[data-subhead] {
   --table-cell-tint: var(--table-subheader-hue);
+}
+@container style(--table-subheader-hex: on) {
+  .card__sides .card__table:not(.page-table) > table:where(:not([data-subheader-color]):not([data-subheader-strength='off'])) td[data-subhead] {
+    --table-cell-tint: var(--table-subheader-hue);
+  }
 }
 .card__sides .card__table:not(.page-table) > table[data-subheader-align] {
   --table-subheader-aligned: off;

@@ -690,42 +690,38 @@ describe('the Sort, Group and Text flyouts (YAZ-4588 D42)', () => {
     expect(checked(el)).toEqual(['Clip text', 'Auto alignment'])
   })
 
-  // YAZ-4794 demo ("holy shite thats a long flyout"): Plain, then three tabs, Fill · Text · Style, one short list at a time;
-  // Black fill and White text from the same demo.
+  // YAZ-4794 / YAZ-6750: Plain, then three tabs, Fill · Text · Style backed by unified Google Docs 10×8 ColourGrid.
   it('Header row › (YAZ-4794): Plain, then the Fill, Text and Style tabs, ✓ at the table; a pick writes the view and the menu stays open', () => {
     const { el, def } = mount()
     rightClick(th(el, 1))
     click(item(el, 'Header row'))
-    const colours = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink']
     const seg = (label: string) => [...el.querySelectorAll<HTMLElement>(`.ctx-menu__sub [aria-label="${label}"] button`)]
     const pressed = (label: string) => seg(label).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
-    const tab = (word: string) => click(seg('Header row part').find((b) => b.textContent === word)!)
-    expect(seg('Header row part').map((b) => b.textContent)).toEqual(['Fill', 'Text', 'Style'])
-    expect(pressed('Header row part')).toEqual(['Fill'])
-    // Fill: the strength as one row of choices, then the fill colours.
-    expect(seg('Strength').map((b) => b.textContent)).toEqual(['Off', 'Light', 'Medium', 'Strong'])
-    expect(pressed('Strength')).toEqual(['Light'])
-    expect(flyoutItems(el)).toEqual(['Plain, like any row', 'Gray', ...colours, 'Black'])
-    expect(checked(el)).toEqual(['Gray'])
+    const tab = (word: string) => click(seg('Style part').find((b) => b.textContent === word)!)
+    expect(seg('Style part').map((b) => b.textContent)).toEqual(['Fill', 'Text', 'Style'])
+    expect(pressed('Style part')).toEqual(['Fill'])
+    // Fill: unified 10×8 Google Docs ColourGrid with No fill (no redundant Strength bar).
+    expect(el.querySelectorAll('.ctx-menu__sub .colour-grid__rows .colour-grid__dot')).toHaveLength(80)
+    expect(el.querySelector('.ctx-menu__sub .colour-grid__reset')?.textContent).toBe('No fill')
     tab('Text')
-    expect(flyoutItems(el)).toEqual(['Plain, like any row', 'Muted', 'Full', 'White', ...colours])
-    expect(checked(el)).toEqual(['Muted'])
-    click(flyout(el).find((b) => b.textContent === 'Blue')!)
-    expect(def().views[0].headerRow).toEqual({ text: 'blue' })
+    expect(el.querySelector('.ctx-menu__sub .colour-grid__reset')?.textContent).toBe('Default text')
+    expect(el.querySelector('.ctx-menu__sub .colour-grid__dot[aria-label="Muted"]')?.getAttribute('aria-pressed')).toBe('true')
+    click(el.querySelector<HTMLButtonElement>('.ctx-menu__sub .colour-grid__dot[aria-label="Blue"]')!)
+    expect(def().views[0].headerRow).toEqual({ text: '#0000ff' })
     expect(el.querySelector('.ctx-menu__sub')).not.toBeNull()
-    expect(checked(el)).toEqual(['Blue'])
+    expect(el.querySelector('.ctx-menu__sub .colour-grid__dot[aria-label="Blue"]')?.getAttribute('aria-pressed')).toBe('true')
     tab('Style')
     expect([...el.querySelectorAll('.ctx-menu__sub .ctx-menu__heading')].map((h) => h.textContent)).toEqual(['Weight', 'Align'])
     expect(flyoutItems(el)).toEqual(['Plain, like any row', 'Bold', 'Regular', 'Follow column', 'Left', 'Center', 'Right'])
     expect(checked(el)).toEqual(['Bold', 'Follow column'])
     click(flyout(el).find((b) => b.textContent === 'Center')!)
-    expect(def().views[0].headerRow).toEqual({ text: 'blue', align: 'center' })
+    expect(def().views[0].headerRow).toEqual({ text: '#0000ff', align: 'center' })
     expect(el.querySelector('.ctx-menu__sub')).not.toBeNull()
     expect(checked(el)).toEqual(['Bold', 'Center'])
     expect(el.querySelector('.view-table')!.getAttribute('data-table-header-align')).toBe('center')
     // A pick equal to Settings removes the part.
     click(flyout(el).find((b) => b.textContent === 'Follow column')!)
-    expect(def().views[0].headerRow).toEqual({ text: 'blue' })
+    expect(def().views[0].headerRow).toEqual({ text: '#0000ff' })
   })
 
   it('a flyout opens on hover; hovering another row swaps or closes it after the hover wait', () => {

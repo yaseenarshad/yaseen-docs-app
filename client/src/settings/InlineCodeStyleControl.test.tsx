@@ -37,14 +37,20 @@ const buttonIn = (groupLabel: string, text: string) =>
   buttonsIn(groupLabel).find((b) => b.textContent === text)!
 const resetBtn = () => el.querySelector<HTMLButtonElement>('.inline-code-control__reset')
 const previewSurface = () => el.querySelector<HTMLElement>('[data-preview="inline-code"]')!
-const colorInput = (ariaLabel: string) => el.querySelector<HTMLInputElement>(`input[type="color"][aria-label="${ariaLabel}"]`)
+const colorTrigger = (ariaLabel: string) => el.querySelector<HTMLButtonElement>(`button[aria-label="${ariaLabel}"]`)
 
-function pickColor(input: HTMLInputElement, hex: string) {
+function pickColor(trigger: HTMLButtonElement, hex: string) {
+  act(() => trigger.click())
+  const addBtn = document.body.querySelector<HTMLButtonElement>('[data-item="custom-plus"]')!
+  act(() => addBtn.click())
+  const hexInput = document.body.querySelector<HTMLInputElement>('.colour-grid__drawer input[aria-label="Hex code"]')!
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, hex)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.dispatchEvent(new Event('change', { bubbles: true }))
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(hexInput, hex)
+    hexInput.dispatchEvent(new Event('input', { bubbles: true }))
+    hexInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
+  // Close dropdown
+  act(() => trigger.click())
 }
 
 describe('inlineCodeStyle CSS helpers (YAZ-6452)', () => {
@@ -129,8 +135,8 @@ describe('InlineCodeStyleControl (YAZ-6452)', () => {
     expect(buttonIn('Inline code style', 'Custom…').getAttribute('aria-pressed')).toBe('true')
     expect(buttonIn('Inline code text colour mode', 'Match text (Light/Dark)').getAttribute('aria-pressed')).toBe('true')
     expect(buttonIn('Inline code pill background mode', 'Auto tint (Light/Dark)').getAttribute('aria-pressed')).toBe('true')
-    expect(colorInput('Inline code text colour')).toBeNull()
-    expect(colorInput('Inline code background colour')).toBeNull()
+    expect(colorTrigger('Inline code text colour')).toBeNull()
+    expect(colorTrigger('Inline code background colour')).toBeNull()
 
     const preview = previewSurface()
     expect(preview.dataset.inlineCodeStyle).toBe('custom')
@@ -141,7 +147,7 @@ describe('InlineCodeStyleControl (YAZ-6452)', () => {
     act(() => buttonIn('Inline code text colour mode', 'Custom colour').click())
     expect(onChange).toHaveBeenLastCalledWith({ fg: '#1d4ed8', bg: 'auto' })
     render({ fg: '#1d4ed8', bg: 'auto' })
-    const fgPicker = colorInput('Inline code text colour')!
+    const fgPicker = colorTrigger('Inline code text colour')!
     expect(fgPicker).not.toBeNull()
     pickColor(fgPicker, '#0f766e')
     expect(onChange).toHaveBeenLastCalledWith({ fg: '#0f766e', bg: 'auto' })
@@ -158,7 +164,7 @@ describe('InlineCodeStyleControl (YAZ-6452)', () => {
     act(() => buttonIn('Inline code pill background mode', 'Custom colour').click())
     expect(onChange).toHaveBeenLastCalledWith({ fg: '#0f766e', bg: '#e8f0fe' })
     render({ fg: '#0f766e', bg: '#e8f0fe' })
-    const bgPicker = colorInput('Inline code background colour')!
+    const bgPicker = colorTrigger('Inline code background colour')!
     expect(bgPicker).not.toBeNull()
     pickColor(bgPicker, '#ccfbf1')
     expect(onChange).toHaveBeenLastCalledWith({ fg: '#0f766e', bg: '#ccfbf1' })

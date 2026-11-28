@@ -167,8 +167,8 @@ describe('"Make subheader row" and "Turn back into a normal row" (item 4), one u
     flyout.panel!(host, () => {})
     const items = () => [...host.querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].map((b) => `${b.textContent}${b.dataset.hint === '✓' ? '*' : ''}`)
     const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.fill-target:not(.fill-target--sub) > .fill-target__opt')]
-    const bar = () => [...host.querySelectorAll<HTMLButtonElement>('.fill-target--sub:not(.fill-target--switch) .fill-target__opt')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`)
-    expect(items()).toEqual(['Plain, like any row', 'Gray*', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Black', 'Custom colour…'])
+    expect(items()).toEqual(['Plain, like any row'])
+    expect(host.querySelectorAll('.colour-grid__rows .colour-grid__dot')).toHaveLength(80)
     // Sticky at the top (YAZ-4899 demo): Default (On) / On / Off; Off saves `nostickysubheads`, Default takes it back.
     const sticky = () => [...host.querySelectorAll<HTMLButtonElement>('.fill-target--switch .fill-target__opt')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`)
     expect([host.querySelector('.ctx-menu__heading')?.textContent, sticky()]).toEqual(['Sticky', ['Default (On)*', 'On', 'Off']])
@@ -178,14 +178,11 @@ describe('"Make subheader row" and "Turn back into a normal row" (item 4), one u
     host.querySelectorAll<HTMLButtonElement>('.fill-target--switch .fill-target__opt')[0]!.click()
     expect(getMarkdownForSave(crepe)).toBe(EIGHT)
     expect(tabs().map((t) => `${t.textContent}${t.getAttribute('aria-pressed') === 'true' ? '*' : ''}`)).toEqual(['Fill*', 'Text', 'Style'])
-    // ✓ at what the table shows (Settings' default: Medium); a pick that equals Settings saves no part. The panel
-    // stays, drawn again: the pressed segment moves.
-    expect(bar()).toEqual(['Off', 'Light', 'Medium*', 'Strong'])
-    host.querySelectorAll<HTMLButtonElement>('.fill-target--sub:not(.fill-target--switch) .fill-target__opt')[3]!.click()
-    expect(getMarkdownForSave(crepe)).toContain('subhead 3 7, subheader strong')
-    expect(bar()).toEqual(['Off', 'Light', 'Medium', 'Strong*'])
-    host.querySelectorAll<HTMLButtonElement>('.fill-target--sub:not(.fill-target--switch) .fill-target__opt')[2]!.click()
-    expect(getMarkdownForSave(crepe)).toBe(EIGHT)
+    // Picking a fill swatch saves subheader hex; No fill sets subheader plain.
+    host.querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Blue"]')!.click()
+    expect(getMarkdownForSave(crepe)).toContain('subhead 3 7, subheader #0000ff')
+    host.querySelector<HTMLButtonElement>('.colour-grid__reset')!.click()
+    expect(getMarkdownForSave(crepe)).toContain('subheader plain')
     // The Style tab: Weight and Align, as the six-dot menu's.
     tabs()[2]!.click()
     expect(items()).toEqual(['Plain, like any row', 'Bold*', 'Regular', 'Follow column*', 'Left', 'Center', 'Right'])
@@ -200,8 +197,8 @@ describe('"Make subheader row" and "Turn back into a normal row" (item 4), one u
     expect(parent(view, 1, 0, 'table-header-style')).toBeUndefined()
     const headerHost = document.createElement('div')
     header.panel!(headerHost, () => {})
-    ;[...headerHost.querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Red')!.click()
-    expect(getMarkdownForSave(crepe)).toContain('header red')
+    headerHost.querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Red"]')!.click()
+    expect(getMarkdownForSave(crepe)).toContain('header #ff0000')
   })
 })
 

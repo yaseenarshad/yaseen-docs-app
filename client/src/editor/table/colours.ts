@@ -15,12 +15,14 @@
  * In both, one finished pick (a drag's release, Enter in an R G B field, the eyedropper's colour) is
  * one undo step and the box stays open for the next; Escape closes the box first.
  */
+import type { CSSProperties } from 'react'
+import { highlightContrastTone } from '@shared/palette'
+import type { HeaderRow } from '@shared/types'
 import { closeHistory } from '@milkdown/kit/prose/history'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
 import { CellSelection, TableMap, type TableRect } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
-import { headerRowOwn, type HeaderRowOwn } from '@shared/types'
 import type { Hex } from '../../lib/colour'
 import { ColourBox } from '../highlightColourBox'
 import { setCellsAttr } from './cells'
@@ -34,6 +36,25 @@ export const fillSwatch = (c: TableColor) => `var(--table-fill-solid-${c})`
 export const textSwatch = (c: TableColor) => `var(--table-text-${c})`
 /** A header row colour's swatch (YAZ-4794): the fill swatches, Black/White, or a custom `#rrggbb(aa)`. */
 export const headerSwatch = (c: string) => (c.startsWith('#') ? c : `var(--table-fill-solid-${c === 'gray' ? 'grey' : c})`)
+
+/**
+ * Inline CSS custom properties for custom `#rrggbb[aa]` header/subheader row colours (`YAZ-6750`):
+ * sets `--table-header-hue` for hex fills, `--table-header-ink` for hex text, and auto-contrast ink
+ * (`#ffffff` / `#1e1e1e`) on solid/opaque hex fills when no explicit text colour is set.
+ */
+export function headerRowStyle(parts: Partial<HeaderRow>): CSSProperties | undefined {
+  const vars: Record<string, string> = {}
+  const fillHex = typeof parts.color === 'string' && parts.color.startsWith('#') && parts.strength !== 'off' ? parts.color : null
+  const textHex = typeof parts.text === 'string' && parts.text.startsWith('#') ? parts.text : null
+  if (fillHex !== null) vars['--table-header-hue'] = fillHex
+  if (textHex !== null) {
+    vars['--table-header-ink'] = textHex
+  } else if (fillHex !== null && (parts.text == null || parts.text === 'full')) {
+    const tone = highlightContrastTone(fillHex)
+    vars['--table-header-auto-ink'] = tone === null ? 'initial' : tone === 'dark' ? '#ffffff' : '#1e1e1e'
+  }
+  return Object.keys(vars).length > 0 ? (vars as CSSProperties) : undefined
+}
 
 /** Solid Black and White swatches added to table Fill and Text palettes (YAZ-6693 D7). */
 export const TABLE_EXTRA_SWATCHES = [
@@ -75,42 +96,18 @@ export function setCustomColour(view: EditorView, holder: HTMLElement, cells: Ce
   if (tr.docChanged) view.dispatch(tr)
 }
 
-/**
- * One finished pick on a header or subheader row: sets `part` (`color` or `text`) on `kind`, one undo step (YAZ-6693 #6).
- */
-function setRowCustomColour(
-  view: EditorView,
-  holder: HTMLElement,
-  tablePos: number,
-  rowKind: 'header' | 'subheader',
-  part: 'color' | 'text',
-  color: Hex,
-): void {
-  if (view.isDestroyed) return
-  if (holder.contains(view.dom.ownerDocument.activeElement)) view.focus()
-  const node = view.state.doc.nodeAt(tablePos)
-  if (node?.type.name !== 'table') return
-  const current = headerRowOwn(node.attrs[rowKind])
-  const next: HeaderRowOwn = { ...current, [part]: color }
-  if (JSON.stringify(next) === JSON.stringify(current)) return
-  view.dispatch(closeHistory(view.state.tr).setNodeAttribute(tablePos, rowKind, next))
-}
-
-/** The target's cells or table row while the menu's box is open, or null. */
-type Target =
-  | { kind: 'cells'; anchor: number; head: number; attr: 'fill' | 'color' }
-  | { kind: 'row'; tablePos: number; rowKind: 'header' | 'subheader'; part: 'color' | 'text' }
-  | null
+/** The target's cells while the menu's box is open, or null. */
+type Target = { anchor: number; head: number; attr: 'fill' | 'color' } | null
 const pickKey = new PluginKey<Target>('mdapp-custom-colour-pick')
 
-/** A cell or table node still starts at `pos`, mapped through `tr`; `null` when it was deleted. */
+/** A cell still starts at `pos`, mapped through `tr`; `null` when it was deleted. */
 const mapCell = (tr: Transaction, pos: number): number | null => {
   const mapped = tr.mapping.mapResult(pos)
   return mapped.deletedAfter ? null : mapped.pos
 }
 
 /** The target cells again as a CellSelection of `state`, or null when its cells are no longer one table's cells. */
-function targetCellsOf(state: EditorState, target: Extract<NonNullable<Target>, { kind: 'cells' }>): CellSelection | null {
+function targetCellsOf(state: EditorState, target: NonNullable<Target>): CellSelection | null {
   const isCell = (pos: number) => ['cell', 'header_cell'].includes(state.doc.nodeAt(pos)?.type.spec.tableRole as string)
   if (!isCell(target.anchor) || !isCell(target.head)) return null
   const $anchor = state.doc.resolve(target.anchor)
@@ -121,9 +118,7 @@ function targetCellsOf(state: EditorState, target: Extract<NonNullable<Target>, 
 /** Whether the current plugin target still exists in `state`. */
 function targetAlive(state: EditorState): boolean {
   const target = pickKey.getState(state)
-  if (target == null) return false
-  if (target.kind === 'cells') return targetCellsOf(state, target) !== null
-  return state.doc.nodeAt(target.tablePos)?.type.name === 'table'
+  return target != null && targetCellsOf(state, target) !== null
 }
 
 /** Each note's box for the table menu, so `pickCustomColour` reaches the one of its own editor. */
@@ -164,12 +159,8 @@ class MenuColourBox {
         pick: (color) => {
           const current = pickKey.getState(view.state)
           if (current == null) return
-          if (current.kind === 'cells') {
-            const cells = targetCellsOf(view.state, current)
-            if (cells !== null) setCustomColour(view, this.#el!, cells, current.attr, color)
-          } else {
-            setRowCustomColour(view, this.#el!, current.tablePos, current.rowKind, current.part, color)
-          }
+          const cells = targetCellsOf(view.state, current)
+          if (cells !== null) setCustomColour(view, this.#el!, cells, current.attr, color)
         },
         close: this.close,
       })
@@ -191,11 +182,7 @@ class MenuColourBox {
   }
 
   show(target: CellSelection, attr: 'fill' | 'color'): void {
-    this.#open({ kind: 'cells', anchor: target.$anchorCell.pos, head: target.$headCell.pos, attr }, attr === 'fill', customStart(target, attr))
-  }
-
-  showRow(tablePos: number, rowKind: 'header' | 'subheader', part: 'color' | 'text', start: Hex): void {
-    this.#open({ kind: 'row', tablePos, rowKind, part }, part === 'color', start)
+    this.#open({ anchor: target.$anchorCell.pos, head: target.$headCell.pos, attr }, attr === 'fill', customStart(target, attr))
   }
 
   /** Hide it; `forget` also drops the target (never inside the view's update, where a dispatch is not allowed). */
@@ -216,33 +203,20 @@ class MenuColourBox {
 
   close = (): void => this.#hide(true)
 
-  /** Under the target cells (or table header), or over them; never past the window's sides. All reads, then the writes. */
+  /** Under the target cells, or over them; never past the window's sides. All reads, then the writes. */
   #place = (): void => {
     const el = this.#el
     const target = pickKey.getState(this.view.state)
     if (el === null || target == null) return
     const win = this.view.dom.ownerDocument.defaultView
-    let top: number
-    let bottom: number
-    let left: number
-    if (target.kind === 'cells') {
-      const cells = targetCellsOf(this.view.state, target)
-      if (cells === null) return
-      const a = (this.view.nodeDOM(cells.$anchorCell.pos) as HTMLElement | null)?.getBoundingClientRect()
-      const b = (this.view.nodeDOM(cells.$headCell.pos) as HTMLElement | null)?.getBoundingClientRect()
-      if (a === undefined || b === undefined) return
-      top = Math.min(a.top, b.top)
-      bottom = Math.max(a.bottom, b.bottom)
-      left = Math.min(a.left, b.left)
-    } else {
-      const dom = this.view.nodeDOM(target.tablePos) as HTMLElement | null
-      const anchor = dom?.querySelector<HTMLElement>(target.rowKind === 'subheader' ? 'td[data-subhead], th' : 'th') ?? dom
-      const rect = anchor?.getBoundingClientRect()
-      if (rect === undefined) return
-      top = rect.top
-      bottom = rect.bottom
-      left = rect.left
-    }
+    const cells = targetCellsOf(this.view.state, target)
+    if (cells === null) return
+    const a = (this.view.nodeDOM(cells.$anchorCell.pos) as HTMLElement | null)?.getBoundingClientRect()
+    const b = (this.view.nodeDOM(cells.$headCell.pos) as HTMLElement | null)?.getBoundingClientRect()
+    if (a === undefined || b === undefined) return
+    const top = Math.min(a.top, b.top)
+    const bottom = Math.max(a.bottom, b.bottom)
+    const left = Math.min(a.left, b.left)
     const width = el.offsetWidth
     const height = el.offsetHeight
     const roomBelow = win === null || bottom + 4 + height <= win.innerHeight - 8
@@ -267,7 +241,7 @@ class MenuColourBox {
 
   update(view: EditorView, prev: EditorState): void {
     if (!this.open || prev.doc === view.state.doc) return
-    // Its cells/table are gone: the box goes too (the state already has no target).
+    // Its cells are gone: the box goes too (the state already has no target).
     if (!targetAlive(view.state)) this.#hide(false)
     else this.#place()
   }
@@ -279,7 +253,7 @@ class MenuColourBox {
   }
 }
 
-/** Keeps the menu box's target cells or table through every transaction (one map per change, nothing else), and the box. */
+/** Keeps the menu box's target cells through every transaction (one map per change, nothing else), and the box. */
 export const customColourPick = $prose(
   () =>
     new Plugin<Target>({
@@ -290,13 +264,9 @@ export const customColourPick = $prose(
           const meta = tr.getMeta(pickKey) as Target | undefined
           if (meta !== undefined) return meta
           if (target === null || !tr.docChanged) return target
-          if (target.kind === 'cells') {
-            const anchor = mapCell(tr, target.anchor)
-            const head = mapCell(tr, target.head)
-            return anchor === null || head === null ? null : { ...target, anchor, head }
-          }
-          const tablePos = mapCell(tr, target.tablePos)
-          return tablePos === null ? null : { ...target, tablePos }
+          const anchor = mapCell(tr, target.anchor)
+          const head = mapCell(tr, target.head)
+          return anchor === null || head === null ? null : { ...target, anchor, head }
         },
       },
       view: (view) => new MenuColourBox(view),
@@ -309,17 +279,4 @@ export const customColourPick = $prose(
  */
 export function pickCustomColour(view: EditorView, target: CellSelection, attr: 'fill' | 'color'): void {
   menuBoxes.get(view)?.show(target, attr)
-}
-
-/**
- * Custom colour… for a table's Header row or Subheader row Fill (`color`, with opacity slider) or Text (`text`) (YAZ-6693 #6).
- */
-export function pickHeaderCustomColour(
-  view: EditorView,
-  tablePos: number,
-  rowKind: 'header' | 'subheader',
-  part: 'color' | 'text',
-  start: Hex = START,
-): void {
-  menuBoxes.get(view)?.showRow(tablePos, rowKind, part, start)
 }

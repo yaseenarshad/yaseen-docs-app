@@ -242,10 +242,13 @@ function DomPanel({ panel, onClose }: { panel: NonNullable<MenuParent['panel']>;
   useLayoutEffect(() => {
     const host = ref.current
     if (host === null) return
-    latest.current.panel(host, () => latest.current.onClose())
+    const cleanup = latest.current.panel(host, () => latest.current.onClose())
     const row = host.closest('.ctx-menu__parent')?.querySelector('.ctx-menu__item--parent')
     if (row !== undefined && row === document.activeElement) host.querySelector<HTMLButtonElement>('.ctx-menu__item:not(:disabled)')?.focus({ preventScroll: true })
-    return () => host.replaceChildren()
+    return () => {
+      cleanup?.()
+      host.replaceChildren()
+    }
   }, [])
   return <div ref={ref} className="ctx-menu__panel" />
 }

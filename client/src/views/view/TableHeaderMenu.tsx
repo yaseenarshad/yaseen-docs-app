@@ -27,8 +27,7 @@ import { isMentionsColumn } from '../mentionsColumn'
 import { TextField } from './TextField'
 import { PencilIcon } from './icons'
 import { plainHeaderRow, setHeaderRowPart, shownHeaderRow, textInCellsOf, toggleHeaderRowPlain, useFolderHeaderRow } from './TableLookSettings'
-import { HEADER_ROW_CHOICES, headerRowLabel, type HeaderRowOwn } from '@shared/types'
-import { headerSwatch } from '../../editor/table/colours'
+import { StylePanel } from './StylePanel'
 
 /** The header's one Fill flyout (YAZ-3746 13AQ). */
 const COLUMN_ONLY: readonly FillTarget[] = ['column']
@@ -113,14 +112,9 @@ export function wrapsColumn(view: ViewDef, key: string, kind: string | null | un
  * header row's look, the View tab's Header row: Plain, Fill colour, Strength, Weight, Text colour and Align, each ✓ at
  * what the table shows; a pick writes the view's `headerRow` (`TableLookSettings.setHeaderRowPart`) and keeps the menu open.
  */
-/** "Header row ›"'s tabs (YAZ-4794 demo): Fill (strength and colour), Text (its colour), Style (weight and align). */
-type HeaderTab = 'fill' | 'text' | 'style'
-const HEADER_TABS: readonly (readonly [HeaderTab, string])[] = [['fill', 'Fill'], ['text', 'Text'], ['style', 'Style']]
-
 export function TableHeaderMenu({ x, y, columnKey, rowNumbers = true, def, viewIndex, keys, takenKeys, reserved, records, matchRows, wrapKind, properties, folder, onUpdate, declareColumn, onDeleteColumn, onOpenFilter, onClose }: TableHeaderMenuProps) {
   const [mode, setMode] = useState<'menu' | 'rename' | 'add' | 'edit'>('menu')
-  /** "Header row ›"'s tab (YAZ-4794 demo: "holy shite thats a long flyout"), as Fill's Cell · Row · Column. */
-  const [headerTab, setHeaderTab] = useState<HeaderTab>('fill')
+  const [headerMeasure, setHeaderMeasure] = useState(0)
   /** The menu's ONE open flyout: Sort, Group, Text and Fill column's (YAZ-3746 13AU). */
   const flyout = useFlyout<string>()
   // The view's own Text in cells, else Settings' (YAZ-4544 10A).
@@ -217,38 +211,10 @@ export function TableHeaderMenu({ x, y, columnKey, rowNumbers = true, def, viewI
   /** The Contains box's live count (YAZ-4919 round 2): the view's rows under its rules, this column's swapped for `rules`. */
   const matches = matchRows && ((rules: readonly Rule[]) => matchRows(withColumnRules(view.filters, c, rules, filterType)))
   /**
-   * "Header row ›" (YAZ-4794): the View tab's Header row from the column header, ✓ at what the table shows. A pick is
-   * one write of the view's own `headerRow` (`setHeaderRowPart`, the View tab's writer) and the menu stays open, so
-   * fill, strength, weight, text colour and align go in one visit, as a page table's "Header row ›".
+   * "Header row ›" (YAZ-4794, upgraded to unified Google Docs 10×8 `StylePanel` in YAZ-6750):
+   * shares the View tab's `StylePanel` and `setHeaderRowPart` writer; menu stays open across picks.
    */
   const header = shownHeaderRow(view, base)
-  const headerItem = (part: keyof HeaderRowOwn, value: string, swatch?: string) => (
-    <button
-      key={value}
-      type="button"
-      role="menuitem"
-      className="ctx-menu__item"
-      data-hint={header[part] === value ? '✓' : undefined}
-      onClick={() => onUpdate((d) => setHeaderRowPart(d.views[viewIndex], part, value, base))}
-    >
-      {swatch === undefined ? (
-        headerRowLabel(value)
-      ) : (
-        <span className="ctx-menu__label">
-          <span className="table-menu-swatch" style={{ background: swatch }} />
-          {headerRowLabel(value)}
-        </span>
-      )}
-    </button>
-  )
-  const headerGroup = (heading: string, items: ReturnType<typeof headerItem>[]) => (
-    <div className="ctx-menu__group" role="group">
-      <div className="ctx-menu__heading" role="presentation">
-        {heading}
-      </div>
-      {items}
-    </div>
-  )
 
   return (
     <ContextMenuSurface x={x} y={y} onClose={onClose}>
@@ -417,45 +383,24 @@ export function TableHeaderMenu({ x, y, columnKey, rowNumbers = true, def, viewI
                 onClose={onClose}
               />
             </div>
-            {/* The table's header row (YAZ-4794): the whole row's look, as the View tab's Header row. */}
+            {/* The table's header row (YAZ-4794, YAZ-6750): unified Google Docs 10×8 StylePanel, matching the View tab. */}
             <div className="ctx-menu__group">
-              <FlyoutParent label="Header row" open={flyout.open === 'header'} onHover={() => flyout.hover('header')} onOpen={() => flyout.openNow('header')} onCloseFlyout={() => flyout.openNow(null)}>
-                <div className="ctx-menu__group" role="group">
-                  <FlyoutItem label="Plain, like any row" checked={plainHeaderRow(header)} onSelect={() => onUpdate((d) => toggleHeaderRowPlain(d.views[viewIndex], base))} />
-                </div>
-                {/* Three tabs, as Fill's Cell · Row · Column (YAZ-4794 demo): one short list at a time, not thirty rows. */}
-                <div className="fill-target" role="group" aria-label="Header row part">
-                  {HEADER_TABS.map(([tab, word]) => (
-                    <button key={tab} type="button" className="fill-target__opt" aria-pressed={tab === headerTab} onClick={() => setHeaderTab(tab)}>
-                      {word}
-                    </button>
-                  ))}
-                </div>
-                {headerTab === 'fill' && (
-                  <>
-                    <div className="fill-target fill-target--sub" role="group" aria-label="Strength">
-                      {HEADER_ROW_CHOICES.strength.map((v) => (
-                        <button key={v} type="button" className="fill-target__opt" aria-pressed={header.strength === v} onClick={() => onUpdate((d) => setHeaderRowPart(d.views[viewIndex], 'strength', v, base))}>
-                          {headerRowLabel(v)}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="ctx-menu__group" role="group">
-                      {HEADER_ROW_CHOICES.color.map((c) => headerItem('color', c, headerSwatch(c)))}
-                    </div>
-                  </>
-                )}
-                {headerTab === 'text' && (
-                  <div className="ctx-menu__group" role="group">
-                    {HEADER_ROW_CHOICES.text.map((v) => headerItem('text', v, v === 'muted' || v === 'full' ? undefined : headerSwatch(v)))}
-                  </div>
-                )}
-                {headerTab === 'style' && (
-                  <>
-                    {headerGroup('Weight', HEADER_ROW_CHOICES.weight.map((v) => headerItem('weight', v)))}
-                    {headerGroup('Align', HEADER_ROW_CHOICES.align.map((v) => headerItem('align', v)))}
-                  </>
-                )}
+              <FlyoutParent
+                label="Header row"
+                open={flyout.open === 'header'}
+                measureKey={headerMeasure}
+                onHover={() => flyout.hover('header')}
+                onOpen={() => flyout.openNow('header')}
+                onCloseFlyout={() => flyout.openNow(null)}
+              >
+                <StylePanel
+                  shown={header}
+                  plainLabel="Plain, like any row"
+                  plainOn={plainHeaderRow(header)}
+                  onPlain={() => onUpdate((d) => toggleHeaderRowPlain(d.views[viewIndex], base))}
+                  onPick={(part, next) => onUpdate((d) => setHeaderRowPart(d.views[viewIndex], part, next, base))}
+                  onResize={() => setHeaderMeasure((n) => n + 1)}
+                />
               </FlyoutParent>
             </div>
             {/* The view group (YAZ-4608 C8): what shows and what freezes, after the edits and before Delete. */}

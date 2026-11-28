@@ -18,6 +18,7 @@
  * vault's look; none, the app's (`setAppTableLook`).
  */
 import { TABLE_LOOK_DEFAULTS, type TableLookSettings } from '@shared/tableLook'
+import { highlightContrastTone } from '@shared/palette'
 import type { HeaderRow } from '@shared/types'
 
 /** A row band colour: the accent, a table colour (its full strength, as a fill swatch), or a picked one. */
@@ -30,13 +31,25 @@ export const nextColour = (value: string): string => (value === 'accent' ? 'var(
 export function headerRowVars(row: HeaderRow, kind: 'header' | 'subheader'): Record<string, string> {
   const v = (name: string) => `--table-${kind}-${name}`
   const text = row.text
+  const hexFill = row.color.startsWith('#') && row.strength !== 'off'
+  const ink =
+    text === null || text === 'muted' || text === 'full'
+      ? 'initial'
+      : text === 'white'
+        ? '#fff'
+        : text.startsWith('#')
+          ? text
+          : `var(--table-text-${text})`
+  const autoTone = hexFill && (text === null || text === 'full') ? highlightContrastTone(row.color) : null
   return {
     [v('hue')]: row.color === 'gray' ? 'initial' : row.color.startsWith('#') ? row.color : `var(--table-fill-solid-${row.color})`,
     [v('scale')]: row.color === 'gray' || row.color.startsWith('#') ? '1' : row.color === 'black' ? '5' : '2.5',
     [v('strength')]: { off: '0', light: '6', medium: '12', strong: '20' }[row.strength],
+    [v('hex')]: hexFill ? 'on' : 'off',
     [v('weight')]: row.weight === 'regular' ? '400' : 'initial',
     [v('mute')]: text === 'muted' ? '1' : text === 'full' ? '0' : 'initial',
-    [v('ink')]: text === null || text === 'muted' || text === 'full' ? 'initial' : text === 'white' ? '#fff' : text.startsWith('#') ? text : `var(--table-text-${text})`,
+    [v('ink')]: ink,
+    [v('auto-ink')]: autoTone === null ? 'initial' : autoTone === 'dark' ? '#ffffff' : '#1e1e1e',
     [v('align')]: row.align === 'follow' ? 'initial' : row.align,
     // The row's Align for every header cell of a table with none of its own (a style query: `!important` over a column's).
     [v('aligned')]: row.align === 'follow' ? 'off' : 'on',

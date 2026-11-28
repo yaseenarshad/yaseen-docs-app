@@ -1192,18 +1192,14 @@ describe('the grid lines (YAZ-4878)', () => {
     expect(el.querySelector('.view-popover--properties')).not.toBeNull()
   })
 
-  it('the colour dot: Blue writes weekLineColor: blue and the grid draws it; Strong adds the word; Gray, Medium (Settings) removes the key', () => {
+  it('the colour dot (YAZ-4878, YAZ-6750): Blue writes weekLineColor hex and the grid draws it; Default (Gray) removes the key', () => {
     const { el, yaml } = mount(CALENDAR)
     openView(el)
     pickIn(el, 'Between weeks colour', 'Blue')
-    expect(yaml()).toContain('weekLineColor: blue\n')
-    expect(grid(el).style.getPropertyValue('--cal-week-line-color')).toContain('--table-fill-solid-blue')
+    expect(yaml()).toContain('weekLineColor: "#0000ff"')
+    expect(grid(el).style.getPropertyValue('--cal-week-line-color')).toBe('#0000ff')
     expect(grid(el).style.getPropertyValue('--cal-day-line-color')).toBe('')
-    pickIn(el, 'Between weeks colour', 'Strong')
-    expect(yaml()).toContain('weekLineColor: blue strong')
-    expect(grid(el).style.getPropertyValue('--cal-week-line-color')).toContain('100%')
-    pickIn(el, 'Between weeks colour', 'Gray')
-    pickIn(el, 'Between weeks colour', 'Medium')
+    pickIn(el, 'Between weeks colour', 'Default (Gray)')
     expect(yaml()).not.toContain('weekLineColor')
   })
 
@@ -1249,63 +1245,65 @@ describe("a card styled by hand (YAZ-4906): \"Card style ›\", the table's Head
     draw()
   }
 
-  it('Fill: Blue writes `color: blue` and the card wears it at once; Light adds the word; Off removes it. The panel stays open', async () => {
+  const gridDot = (label: string) => q<HTMLButtonElement>(document.body, `.colour-grid__dot[aria-label="${label}"]`)
+  const gridNone = () => q<HTMLButtonElement>(document.body, '.colour-grid__reset')
+
+  it('Fill (YAZ-4906, YAZ-6750): Blue writes hex `color` with auto-contrast and the card wears it at once; No fill removes it. The panel stays open', async () => {
     const { el } = mount(CALENDAR)
     expect(attrs(el, 'Bare')).toEqual({})
     openStyle(el, 'Bare')
-    expect(byText(document.body, '.fill-target__opt', 'Off').getAttribute('aria-pressed')).toBe('true')
-    click(menuItem('Blue'))
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', 'blue')
-    expect(attrs(el, 'Bare')).toEqual({ 'data-color': 'blue', 'data-color-strength': 'medium' })
-    expect(menuItem('Blue').dataset.hint).toBe('✓')
-    click(byText(document.body, '.fill-target__opt', 'Light'))
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', 'blue light')
+    expect(gridNone().getAttribute('aria-pressed')).toBe('true')
+    click(gridDot('Blue'))
+    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', '#0000ff')
+    expect(attrs(el, 'Bare')).toEqual({ 'data-color': '#0000ff' })
+    expect(cardOf(el, 'Bare').dataset.cardContrast).toBe('dark')
+    expect(gridDot('Blue').getAttribute('aria-pressed')).toBe('true')
     await flush()
-    click(byText(document.body, '.fill-target__opt', 'Off'))
+    click(gridNone())
     expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', undefined)
     expect(document.body.querySelector('.ctx-menu')).not.toBeNull()
   })
 
-  it('Text › Red writes `text_color: red`, Full removes it; Style › Bold writes `weight: bold`; Plain removes the three in ONE write', async () => {
+  it('Text › Red writes hex `text_color`, Default text removes it; Style › Bold writes `weight: bold`; Plain removes the three in ONE write', async () => {
     const { el } = mount(CALENDAR)
     openStyle(el, 'Bare')
     tab('Text')
-    expect(menuItem('Full').dataset.hint).toBe('✓')
-    click(menuItem('Red'))
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'text_color', 'red')
-    expect(attrs(el, 'Bare')).toEqual({ 'data-text': 'red' })
+    expect(gridNone().getAttribute('aria-pressed')).toBe('true')
+    click(gridDot('Red'))
+    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'text_color', '#ff0000')
+    expect(attrs(el, 'Bare')).toEqual({ 'data-text': '#ff0000' })
     await flush()
-    click(menuItem('Full'))
+    click(gridNone())
     expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'text_color', undefined)
     tab('Style')
     click(menuItem('Bold'))
     expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'weight', 'bold')
     expect(attrs(el, 'Bare')).toEqual({ 'data-weight': 'bold' })
     tab('Fill')
-    click(menuItem('Green'))
+    click(gridDot('Green'))
     await flush()
     click(menuItem('Plain, like any card'))
     expect(written()![0]).toBe('/vault/Bare.md')
-    // `prevRaw` is what the card shows (YAZ-4834 P3): the undo writes Green and Bold back.
-    expect(written()![1]).toEqual([{ key: 'color', value: undefined, prevRaw: 'green' }, { key: 'weight', value: undefined, prevRaw: 'bold' }])
+    // `prevRaw` is what the card shows (YAZ-4834 P3): the undo writes Green hex and Bold back.
+    expect(written()![1]).toEqual([{ key: 'color', value: undefined, prevRaw: '#00ff00' }, { key: 'weight', value: undefined, prevRaw: 'bold' }])
     expect(attrs(el, 'Bare')).toEqual({})
   })
 
   it('YAZ-4834 P3: two picks of the fill before the index echoes the first: the undo of the second writes the first back, not nothing', async () => {
     const { el } = mount(CALENDAR)
     openStyle(el, 'Bare')
-    click(menuItem('Green'))
-    click(byText(document.body, '.fill-target__opt', 'Strong'))
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', 'green strong')
+    click(gridDot('Green'))
+    click(gridDot('Blue'))
+    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', '#0000ff')
     undoOn(cardOf(el, 'Bare'))
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', 'green')
-    expect(attrs(el, 'Bare')).toEqual({ 'data-color': 'green', 'data-color-strength': 'medium' })
+    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', '#00ff00')
+    expect(attrs(el, 'Bare')).toEqual({ 'data-color': '#00ff00' })
   })
 
   it('⌘Z on a card writes the value the page had back, one step per pick; ⇧⌘Z the pick again', async () => {
     const { el } = mount(CALENDAR)
     openStyle(el, 'Bare')
-    click(menuItem('Green'))
+    click(gridDot('Green'))
     await flush()
     tab('Style')
     click(menuItem('Bold'))
@@ -1316,7 +1314,7 @@ describe("a card styled by hand (YAZ-4906): \"Card style ›\", the table's Head
     undoOn(cardOf(el, 'Bare'))
     expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', undefined)
     undoOn(cardOf(el, 'Bare'), true)
-    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', 'green')
+    expect(write).toHaveBeenLastCalledWith('/vault/Bare.md', 'color', '#00ff00')
   })
 
   it('a stored style the app reads dresses the card; a crossed-out card keeps it; a value it cannot read gives none; a read-only page has no Card style item', () => {
@@ -1339,7 +1337,7 @@ describe('the day names\' header row (YAZ-4864 round 3): the Table view\'s heade
   }
   const panelItem = (text: string) => byText<HTMLButtonElement>(q(document.body, '.view-style__panel, .ctx-menu__parent .ctx-menu'), 'button', text)
 
-  it('the View tab\'s "Header row [Aa ▾]" opens the style panel on the body; Fill › Blue writes headerRow.color and the day names take it; the ↺ hands it back', () => {
+  it('the View tab\'s "Header row [Aa ▾]" opens the unified 10×8 style panel on the body; Fill › Blue writes hex headerRow.color and the day names take it; the ↺ hands it back', () => {
     const { el, yaml } = mount(CALENDAR)
     openView(el)
     expect(dayRow(el).dataset.tableHeaderColor).toBe('gray')
@@ -1347,13 +1345,10 @@ describe('the day names\' header row (YAZ-4864 round 3): the Table view\'s heade
     const panel = q<HTMLElement>(document.body, '.view-style__panel')
     expect(panel.closest('.view-popover--properties')).toBeNull()
     expect([...panel.querySelectorAll('.fill-target:not(.fill-target--sub) button')].map((b) => b.textContent)).toEqual(['Fill', 'Text', 'Style'])
-    click(panelItem('Blue'))
-    expect(yaml()).toMatch(/headerRow:\n\s+color: blue/)
-    expect(dayRow(el).dataset.tableHeaderColor).toBe('blue')
-    expect(panelItem('Blue').dataset.hint).toBe('✓')
-    click(byText(panel, 'button', 'Strong'))
-    expect(yaml()).toContain('strength: strong')
-    expect(dayRow(el).dataset.tableHeaderStrength).toBe('strong')
+    click(q<HTMLButtonElement>(panel, '.colour-grid__dot[aria-label="Blue"]'))
+    expect(yaml()).toMatch(/headerRow:\n\s+color: "#0000ff"/)
+    expect(dayRow(el).dataset.tableHeaderColor).toBe('#0000ff')
+    expect(q<HTMLButtonElement>(panel, '.colour-grid__dot[aria-label="Blue"]').getAttribute('aria-pressed')).toBe('true')
     // Escape in the panel closes the panel alone (its keydown stops before the tab's window listener).
     act(() => void panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
     draw()
@@ -1362,7 +1357,7 @@ describe('the day names\' header row (YAZ-4864 round 3): the Table view\'s heade
     expect(yaml()).not.toContain('headerRow')
   })
 
-  it('a right-click on the day names shows "Header row ›" with the same panel; Text › White writes headerRow.text; Plain sets Off, Regular, Full', () => {
+  it('a right-click on the day names shows "Header row ›" with the same panel; Text › White writes hex headerRow.text; Plain sets Off, Regular, Full', () => {
     const { el, yaml } = mount(CALENDAR)
     act(() => void dayRow(el).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })))
     draw()
@@ -1370,13 +1365,13 @@ describe('the day names\' header row (YAZ-4864 round 3): the Table view\'s heade
     expect(items()).toContain('Header row')
     click(byText(document.body, '.ctx-menu__item', 'Header row'))
     click(byText(q(document.body, '.ctx-menu__parent [aria-label="Style part"]'), 'button', 'Text'))
-    click(panelItem('White'))
-    expect(yaml()).toMatch(/headerRow:\n\s+text: white/)
-    expect(dayRow(el).dataset.tableHeaderText).toBe('white')
+    click(q<HTMLButtonElement>(document.body, '.colour-grid__dot[aria-label="White"]'))
+    expect(yaml()).toMatch(/headerRow:\n\s+text: "#ffffff"/)
+    expect(dayRow(el).dataset.tableHeaderText).toBe('#ffffff')
     click(panelItem('Plain, like any row'))
     expect(yaml()).toContain('strength: off')
     expect(yaml()).toContain('weight: regular')
-    expect(yaml()).toContain('text: full')
+    expect(yaml()).toMatch(/text: "?full"?/)
   })
 
   /** The row's look as the folder table wears it: `data-table-header-*` (`headerRowAttrs`), which `table.css` reads. */
@@ -2037,24 +2032,21 @@ describe('tell months apart (YAZ-5608): Shade every other month, and a line Betw
     expect(yaml()).toContain('monthLine: 2')
     expect(edges(el, '2027-01-01')).toEqual(['top', 'left'])
     pickIn(el, 'Between months colour', 'Green')
-    expect(yaml()).toContain('monthLineColor: green')
+    expect(yaml()).toContain('monthLineColor: "#00ff00"')
     pickIn(el, 'Between months thickness', 'Off')
     expect(yaml()).not.toContain('monthLine')
     expect(el.querySelector('.view-cal__day--month-top')).toBeNull()
   })
 
-  it('YAZ-6331: Rolling monthShadeColor emits --cal-month-shade when On, omits when Off, and View tab colour dot + Reset work', () => {
+  it('YAZ-6331 / YAZ-6750: Rolling monthShadeColor emits --cal-month-shade when On, omits when Off, and View tab colour dot + Reset work', () => {
     const { el, yaml } = mount(ROLLING)
     const grid = () => q<HTMLElement>(el, '.view-cal__grid')
     expect(grid().style.getPropertyValue('--cal-month-shade')).toBe('color-mix(in srgb, var(--fg) 2%, var(--bg))')
     openView(el)
     expect(el.querySelector('.view-popover--properties [aria-label="Shade every other month colour"]')).not.toBeNull()
     pickIn(el, 'Shade every other month colour', 'Blue')
-    expect(yaml()).toContain('monthShadeColor: blue light')
-    expect(grid().style.getPropertyValue('--cal-month-shade')).toBe('color-mix(in srgb, var(--table-fill-solid-blue) 4%, var(--bg))')
-    pickIn(el, 'Shade every other month colour', 'Strong')
-    expect(yaml()).toContain('monthShadeColor: blue strong')
-    expect(grid().style.getPropertyValue('--cal-month-shade')).toBe('color-mix(in srgb, var(--table-fill-solid-blue) 14%, var(--bg))')
+    expect(yaml()).toContain('monthShadeColor: "#0000ff"')
+    expect(grid().style.getPropertyValue('--cal-month-shade')).toBe('color-mix(in srgb, #0000ff 10%, var(--bg))')
     const reset = el.querySelector<HTMLButtonElement>('.view-popover--properties [aria-label="Shade every other month"]')?.closest('.view-settings-row')?.querySelector<HTMLButtonElement>('[aria-label="Reset to Settings"]')
     expect(reset).not.toBeNull()
     click(reset!)
@@ -2097,7 +2089,7 @@ describe('tell months apart (YAZ-5608): Shade every other month, and a line Betw
     expect(viewsCss).toContain('border-color: color-mix(in srgb, var(--card-hue) 40%, var(--border));')
   })
 
-  it('YAZ-6344: Calendar card colour picker shows for Soft Accent & White + Bar, emits --cal-card-* vars, supports Accent (default) and Reset', () => {
+  it('YAZ-6344 / YAZ-6750: Calendar card colour picker shows for Soft Accent & White + Bar, emits --cal-card-* vars, supports Accent (default) and Reset', () => {
     const { el, yaml } = mount(CALENDAR)
     const cal = () => q<HTMLElement>(el, '.view-cal')
     // Unset by default: no inline --cal-card-* vars on .view-cal.
@@ -2105,18 +2097,12 @@ describe('tell months apart (YAZ-5608): Shade every other month, and a line Betw
     openView(el)
     // Colour dot is visible for Soft Accent.
     expect(el.querySelector('.view-popover--properties [aria-label="Card style colour"]')).not.toBeNull()
-    pickIn(el, 'Card style colour', 'Teal')
-    expect(yaml()).toContain('calendarCardColor: teal light')
-    expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('var(--table-fill-solid-teal)')
-    expect(cal().style.getPropertyValue('--cal-card-fill-wash')).toBe('8%')
-    expect(cal().style.getPropertyValue('--cal-card-border-wash')).toBe('24%')
-    expect(cal().style.getPropertyValue('--cal-card-hover-wash')).toBe('48%')
-    // Change strength to Strong.
-    pickIn(el, 'Card style colour', 'Strong')
-    expect(yaml()).toContain('calendarCardColor: teal strong')
-    expect(cal().style.getPropertyValue('--cal-card-fill-wash')).toBe('22%')
-    expect(cal().style.getPropertyValue('--cal-card-border-wash')).toBe('50%')
-    expect(cal().style.getPropertyValue('--cal-card-hover-wash')).toBe('78%')
+    pickIn(el, 'Card style colour', 'Cyan')
+    expect(yaml()).toContain('calendarCardColor: "#00ffff"')
+    expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('#00ffff')
+    expect(cal().style.getPropertyValue('--cal-card-fill-wash')).toBe('14%')
+    expect(cal().style.getPropertyValue('--cal-card-border-wash')).toBe('36%')
+    expect(cal().style.getPropertyValue('--cal-card-hover-wash')).toBe('62%')
     // Switch to Soft Slate: colour dot hides.
     click(seg(el, 'Card style').find((b) => b.textContent === 'Soft Slate')!)
     expect(el.querySelector('.view-popover--properties [aria-label="Card style colour"]')).toBeNull()
@@ -2130,11 +2116,10 @@ describe('tell months apart (YAZ-5608): Shade every other month, and a line Betw
     pickIn(el, 'Card style colour', 'Accent (default)')
     expect(yaml()).not.toContain('calendarCardColor')
     expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('')
-    // Pick Gray Medium and verify ↺ resets both calendarCardStyle and calendarCardColor.
-    pickIn(el, 'Card style colour', 'Gray')
-    pickIn(el, 'Card style colour', 'Medium')
-    expect(yaml()).toContain('calendarCardColor: gray')
-    expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('var(--fg-muted)')
+    // Pick Grey hex and verify ↺ resets both calendarCardStyle and calendarCardColor.
+    pickIn(el, 'Card style colour', 'Grey')
+    expect(yaml()).toContain('calendarCardColor: "#cccccc"')
+    expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('#cccccc')
     expect(cal().style.getPropertyValue('--cal-card-fill-wash')).toBe('14%')
     const reset = el.querySelector<HTMLButtonElement>('.view-popover--properties [aria-label="Card style"]')?.closest('.view-settings-row')?.querySelector<HTMLButtonElement>('[aria-label="Reset to Settings"]')
     expect(reset).not.toBeNull()

@@ -86,11 +86,11 @@ export interface MenuRow {
     headings?: (string | undefined)[]
     /** A short switch under the tabs (YAZ-4794 demo: Strength as the folder table's Off · Light · Medium · Strong): its rows as segments, ✓ pressed. */
     bar?: MenuRow[]
-    /** Custom DOM body for a tab (e.g. unified Google Docs 10×8 `ColourGrid`, YAZ-6735). */
-    render?: (host: HTMLElement, close: () => void, refresh?: (run: () => void) => void) => void
+    /** Custom DOM body for a tab (e.g. unified Google Docs 10×8 `ColourGrid`, YAZ-6735). May return a cleanup callback. */
+    render?: (host: HTMLElement, close: () => void, refresh?: (run: () => void, redraw?: boolean) => void, onResize?: () => void) => void | (() => void)
   }[]
-  /** Custom DOM body for a flyout (e.g. unified Google Docs 10×8 `ColourGrid`, YAZ-6735). */
-  render?: (host: HTMLElement, close: () => void, refresh?: (run: () => void) => void) => void
+  /** Custom DOM body for a flyout (e.g. unified Google Docs 10×8 `ColourGrid`, YAZ-6735). May return a cleanup callback. */
+  render?: (host: HTMLElement, close: () => void, refresh?: (run: () => void, redraw?: boolean) => void, onResize?: () => void) => void | (() => void)
   /**
    * Named switches at the top of the flyout, over `children` (YAZ-4899 demo: Sticky · Default (On) / On / Off at the top
    * of "Header row ›"): a small heading each, then its options as segments, ✓ pressed; a pick goes as a `bar`'s.
@@ -437,7 +437,15 @@ const lastTab = new Map<string, number>()
  * group is left out here, the one place (a caller hands its groups as they are). The page's right-click menu draws a
  * parent's `panel` with it too (YAZ-4899: "Subheader row style ›" is the six-dot menu's "Subheader row ›", one panel).
  */
-export function fillFlyout(sub: HTMLElement, row: MenuRow, close: () => void, refresh?: (run: () => void) => void, onResize?: () => void): void {
+export function fillFlyout(sub: HTMLElement, row: MenuRow, close: () => void, refresh?: (run: () => void, redraw?: boolean) => void, onResize?: () => void): () => void {
+  let rowCleanup: (() => void) | undefined
+  let tabCleanup: (() => void) | undefined
+  const dispose = () => {
+    tabCleanup?.()
+    tabCleanup = undefined
+    rowCleanup?.()
+    rowCleanup = undefined
+  }
   /** A segment switch: its options as `fill-target__opt` buttons, the ✓ one pressed. */
   const segments = (options: MenuRow[], className: string): HTMLElement => {
     const seg = document.createElement('div')
@@ -481,20 +489,22 @@ export function fillFlyout(sub: HTMLElement, row: MenuRow, close: () => void, re
   if (row.render !== undefined) {
     const wrap = document.createElement('div')
     wrap.className = 'ctx-menu__grid-wrap'
-    row.render(wrap, close, row.stay === true ? refresh : undefined)
+    rowCleanup = row.render(wrap, close, row.stay === true ? refresh : undefined, onResize) || undefined
     sub.appendChild(wrap)
   } else {
     groups(sub, row.children ?? [], row.headings)
   }
   // YAZ-4794 demo: the tabs, then the picked tab's groups in a box of their own, drawn again at a tab click.
   const tabs = row.tabs
-  if (tabs === undefined || tabs.length === 0) return
+  if (tabs === undefined || tabs.length === 0) return dispose
   const bar = document.createElement('div')
   bar.className = 'fill-target'
   bar.setAttribute('role', 'group')
   bar.setAttribute('aria-label', row.label)
   const body = document.createElement('div')
   const show = (at: number) => {
+    tabCleanup?.()
+    tabCleanup = undefined
     lastTab.set(row.label, at)
     for (const [i, b] of [...bar.children].entries()) b.setAttribute('aria-pressed', String(i === at))
     body.replaceChildren()
@@ -504,7 +514,7 @@ export function fillFlyout(sub: HTMLElement, row: MenuRow, close: () => void, re
     if (tab.render !== undefined) {
       const wrap = document.createElement('div')
       wrap.className = 'ctx-menu__grid-wrap'
-      tab.render(wrap, close, row.stay === true ? refresh : undefined)
+      tabCleanup = tab.render(wrap, close, row.stay === true ? refresh : undefined, onResize) || undefined
       body.appendChild(wrap)
     } else {
       groups(body, tab.children, tab.headings)
@@ -523,6 +533,7 @@ export function fillFlyout(sub: HTMLElement, row: MenuRow, close: () => void, re
   if (sub.childElementCount > 0) sub.appendChild(divider())
   sub.append(bar, body)
   show(Math.min(lastTab.get(row.label) ?? 0, tabs.length - 1))
+  return dispose
 }
 
 /**
@@ -575,7 +586,7 @@ export function closeSubmenu(menu: HTMLElement): boolean {
  * the focus on its first row; ArrowLeft in it, and Escape (`closeSubmenu`), close it alone, and a focus that was in
  * it goes back to the parent row. One parent for each menu.
  */
-function renderParent(row: MenuRow, menu: HTMLElement, close: () => void, refresh?: (run: () => void) => void): HTMLElement {
+function renderParent(row: MenuRow, menu: HTMLElement, close: () => void, refresh?: (run: () => void, redraw?: boolean) => void): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'ctx-menu__parent'
   const button = document.createElement('button')
@@ -589,11 +600,14 @@ function renderParent(row: MenuRow, menu: HTMLElement, close: () => void, refres
   wrap.appendChild(button)
   const state = flyoutsOf(menu)
   let flyout: HTMLElement | null = null
+  let disposeFlyout: (() => void) | undefined
   const shut = (): boolean => {
     if (state.shut === shut) state.shut = null
     if (flyout === null) return false
     // The focus was in the flyout (the keys): it goes back to the parent row, not to the page.
     const hadFocus = flyout.contains(document.activeElement)
+    disposeFlyout?.()
+    disposeFlyout = undefined
     flyout.remove()
     flyout = null
     button.setAttribute('aria-expanded', 'false')
@@ -615,7 +629,7 @@ function renderParent(row: MenuRow, menu: HTMLElement, close: () => void, refres
         flyout.style.left = `${at.left}px`
         flyout.style.top = `${at.top}px`
       }
-      fillFlyout(flyout, row, close, refresh, placeFlyout)
+      disposeFlyout = fillFlyout(flyout, row, close, refresh, placeFlyout)
       flyout.addEventListener('keydown', (event) => {
         if (event.key !== 'ArrowLeft') return
         event.preventDefault()
@@ -694,7 +708,7 @@ function renderStrip(strip: MenuStrip, close: () => void, refresh?: (run: () => 
  * menu's (YAZ-3646 D8): a line between two groups, a glyph slot on every row once one row has a glyph,
  * and the hint at the right edge. A row with `children` is a parent with a flyout (YAZ-3901, `renderParent`).
  */
-export function renderMenu(parent: HTMLElement | null, items: MenuItem[], close: () => void, refresh?: (run: () => void) => void): HTMLElement {
+export function renderMenu(parent: HTMLElement | null, items: MenuItem[], close: () => void, refresh?: (run: () => void, redraw?: boolean) => void): HTMLElement {
   const el = document.createElement('div')
   el.className = items.some((row) => row.kind !== 'number' && row.kind !== 'choice' && row.kind !== 'strip' && row.icon !== undefined) ? 'ctx-menu ctx-menu--editor ctx-menu--glyphs' : 'ctx-menu ctx-menu--editor'
   el.setAttribute('role', 'menu')
@@ -806,14 +820,14 @@ export const createBlockHandleMenu = (rows: RowProvider) =>
           }
           // A `stay` click (a strip, a flyout's child, a picker's choice): run it, then draw the menu again in its place
           // from the new state, the flyout or picker panel that was open opened again (YAZ-4774 demo).
-          const refresh = (run: () => void) => {
+          const refresh = (run: () => void, redraw = true) => {
             holding = true
             try {
               run()
             } finally {
               holding = false
             }
-            if (popup === null || openTarget === null) return
+            if (!redraw || popup === null || openTarget === null) return
             const items = rows(view, openTarget, ctx)
             const { left, top } = popup.style
             const flyout = popup.querySelector('.ctx-menu__item--parent[aria-expanded="true"]')?.textContent ?? null

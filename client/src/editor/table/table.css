@@ -31,10 +31,15 @@
 .milkdown .ProseMirror .milkdown-table-block td[data-subhead] {
   --table-cell-tint: color-mix(in srgb, var(--table-subheader-hue, var(--crepe-color-on-background)) calc(var(--table-subheader-strength, 12) * var(--table-subheader-scale, 1) * 1%), transparent);
   font-weight: var(--table-subheader-weight, bold);
-  color: var(--table-subheader-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-subheader-mute, 0) * 100%), currentColor));
+  color: var(--table-subheader-ink, var(--table-subheader-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-subheader-mute, 0) * 100%), currentColor)));
 }
 .milkdown .ProseMirror .milkdown-table-block:where([data-table-subheader-color^='#']:not([data-table-subheader-strength='off'])) td[data-subhead] {
   --table-cell-tint: var(--table-subheader-hue);
+}
+@container style(--table-subheader-hex: on) {
+  .milkdown .ProseMirror .milkdown-table-block:where(:not([data-table-subheader-color]):not([data-table-subheader-strength='off'])) td[data-subhead] {
+    --table-cell-tint: var(--table-subheader-hue);
+  }
 }
 
 .milkdown .ProseMirror .milkdown-table-block[data-table-subheader-align]:not([data-table-subheader-align='follow']) td[data-subhead] {
