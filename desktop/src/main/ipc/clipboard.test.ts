@@ -77,6 +77,17 @@ describe('private explicit copy IPC', () => {
     expect(await invoke({ sender: { ...sender, mainFrame: devFrame }, senderFrame: devFrame }, 'text')).toEqual({ ok: true, value: undefined })
   })
 
+  it('accepts production https://yaseen.localhost and https://files.yaseen.localhost renderers (YAZ-6749)', async () => {
+    vi.mocked(ipcMain.handle).mockClear()
+    registerClipboardIpc({ idFor: () => 'w1' }, { target: () => sender, writeText, write, readText: () => 'clip', readHTML: () => '', revealImage, rendererUrl: 'https://yaseen.localhost/index.html' })
+    for (const url of ['https://yaseen.localhost/index.html?win=w1', 'https://files.yaseen.localhost/index.html?win=f1']) {
+      const prodFrame = { url }
+      expect(await invoke({ sender: { ...sender, mainFrame: prodFrame }, senderFrame: prodFrame }, 'text')).toEqual({ ok: true, value: undefined })
+    }
+    const badFrame = { url: 'https://yaseen.localhost/untrusted.html' }
+    expect(await invoke({ sender: { ...sender, mainFrame: badFrame }, senderFrame: badFrame }, 'text')).toEqual(bad)
+  })
+
   it('rejects non-text and oversized payloads before writing', async () => {
     for (const value of [null, undefined, 123, { text: 'text', html: '<b>text</b>' }, 'x'.repeat(MAX_COPY_TEXT_LENGTH + 1)]) {
       expect(await invoke(event, value)).toEqual(bad)

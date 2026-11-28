@@ -32,8 +32,8 @@ describe('YAZ-4802 demo: downloadImage (main)', () => {
     await expect(downloadImage({ url: 'http://example.com/a.gif' }, fetchOf(answer(PNG, { 'Content-Type': 'image/gif' })))).resolves.toMatchObject({ mimeType: 'image/gif', name: 'a' })
   })
 
-  it('YAZ-4802 demo: only http and https; a file:, data: or javascript: address is refused before any fetch', async () => {
-    for (const url of ['file:///etc/passwd', 'data:image/png;base64,AAAA', 'javascript:alert(1)', 'ftp://example.com/a.png']) {
+  it('YAZ-4802 demo: only http and https; a file:, data:, javascript: or internal virtual renderer address is refused before any fetch', async () => {
+    for (const url of ['file:///etc/passwd', 'data:image/png;base64,AAAA', 'javascript:alert(1)', 'ftp://example.com/a.png', 'https://yaseen.localhost/icon.png', 'https://files.yaseen.localhost/icon.png']) {
       const fetch = fetchOf(answer(PNG, { 'Content-Type': 'image/png' }))
       await expect(downloadImage({ url }, fetch)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
       expect(fetch).not.toHaveBeenCalled()
@@ -44,9 +44,11 @@ describe('YAZ-4802 demo: downloadImage (main)', () => {
     await expect(downloadImage({ url: 'not a link' }, fetchOf(answer(PNG, {})))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
 
-  it('YAZ-4802 demo: a redirect that lands off the web is refused', async () => {
-    const fetch = fetchOf(answer(PNG, { 'Content-Type': 'image/png' }, { url: 'file:///Users/me/secret.png' }))
-    await expect(downloadImage({ url: 'https://example.com/a.png' }, fetch)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  it('YAZ-4802 demo: a redirect that lands off the web or on the virtual renderer host is refused', async () => {
+    for (const url of ['file:///Users/me/secret.png', 'https://yaseen.localhost/secret.png', 'https://files.yaseen.localhost/secret.png']) {
+      const fetch = fetchOf(answer(PNG, { 'Content-Type': 'image/png' }, { url }))
+      await expect(downloadImage({ url: 'https://example.com/a.png' }, fetch)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    }
   })
 
   it('YAZ-4802 demo: an answer that is not image/* is refused', async () => {

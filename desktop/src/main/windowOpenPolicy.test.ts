@@ -14,8 +14,16 @@ describe('createWindowOpenHandler', () => {
     },
   )
 
-  it.each(['app://yaseen/index.html', 'file:///tmp/a.txt', 'javascript:alert(1)', 'not a url'])(
-    'denies a non-external popup without routing it: %s',
+  it.each([
+    'app://yaseen/index.html',
+    'https://yaseen.localhost/index.html',
+    'https://files.yaseen.localhost/index.html',
+    'https://yaseen.localhost:8443/foo',
+    'file:///tmp/a.txt',
+    'javascript:alert(1)',
+    'not a url',
+  ])(
+    'denies a non-external or internal renderer popup without routing it: %s',
     (url) => {
       const open = vi.fn(async () => undefined)
       const handler = createWindowOpenHandler(open)

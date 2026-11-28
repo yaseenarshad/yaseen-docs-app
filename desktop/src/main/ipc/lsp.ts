@@ -71,7 +71,7 @@ export async function cancelHelperInstall(): Promise<void> {
  * of helpers, and their download. The owner of a handle is the window that opened it; a window that
  * closes, crashes or reloads closes its handles, so no helper stays up for a tab that is gone.
  */
-export function registerLspIpc(places: LspPlaces, helpersSwitch?: HelpersSwitch, fetch: Fetch = (url, init) => net.fetch(url, init)): LspPool {
+export function registerLspIpc(places: LspPlaces, helpersSwitch?: HelpersSwitch, fetch: Fetch = (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true })): LspPool {
   const pool = new LspPool([typescriptSpec(places), pythonSpec(places)])
   const switchOn = (): boolean => helpersSwitch?.on() ?? true
   let wasOn = switchOn()

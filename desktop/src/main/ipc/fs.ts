@@ -139,7 +139,7 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
   // the tree learns of from the watcher, like any add made outside the app.
   handle(CONTRACT.writeAsset, writeAsset)
   // An Image cell's "Paste a link" (YAZ-4802): bytes only, nothing written; the renderer saves them through writeAsset.
-  handle(CONTRACT.downloadImage, (req: unknown) => downloadImage(req, (url, init) => net.fetch(url, init)))
+  handle(CONTRACT.downloadImage, (req: unknown) => downloadImage(req, (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true })))
   // Reveal in Finder (GRO-2274): read-only, so no store repair and no broadcast — but still
   // enveloped like every other handler so a stale row's NOT_FOUND reaches the renderer as a
   // passive notice instead of vanishing (showItemInFolder is silent on a missing path).
