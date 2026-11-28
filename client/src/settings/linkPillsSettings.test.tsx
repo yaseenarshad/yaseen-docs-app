@@ -165,10 +165,11 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect([...(select(bar, 'What to style') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['the name', 'the icon', 'the vault', 'your text', 'the box'])
     expect(rows(bar)).toEqual(['Text', 'Colour', 'Size'])
     expect([...rowOf(bar, 'Text').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['B', 'I', 'U'])
-    // ONE colour row: the three named colours, then the ten swatches, the current one marked.
+    // ONE colour row: the three named colours, then the unified 10×8 ColourSwatchDropdown.
     const colour = rowOf(bar, 'Colour')
     expect([...colour.querySelectorAll('button[aria-pressed]')].map((b) => b.textContent)).toEqual(['Accent', 'Text', 'Muted'])
-    expect(colour.querySelectorAll('[role="radio"]')).toHaveLength(11)
+    expect(colour.querySelector('.cal-line__colour')).not.toBeNull()
+    expect(colour.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toBe('var(--accent)')
     expect(colour.querySelector('[aria-pressed="true"]')?.textContent).toBe('Accent')
     expect([...rowOf(bar, 'Size').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Normal', 'Small'])
     click(button(bar, 'Bold'))
@@ -181,8 +182,9 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect(save).toHaveBeenLastCalledWith({ parts: { name: { color: 'same' } } })
     click(button(bar, 'Muted'))
     expect(save).toHaveBeenLastCalledWith({ parts: { name: { color: 'muted' } } })
-    click(colour.querySelector('[role="radio"][title="Teal"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ parts: { name: { color: 'teal' } } })
+    click(colour.querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Cyan"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ parts: { name: { color: '#00ffff' } } })
     click(button(bar, 'Small'))
     expect(save).toHaveBeenLastCalledWith({ parts: { name: { size: 'small' } } })
     click(button(bar, 'Accent colour'))
@@ -195,7 +197,7 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     const { row, save } = mount({ format: '[{icon}{name} {id}]', parts: { name: { bold: true, color: 'blue' } } }, true)
     click(preview(row).querySelector('.link-pills-preview__name') as Element)
     let bar = toolbar(row) as HTMLElement
-    expect([button(bar, 'Bold').getAttribute('aria-pressed'), rowOf(bar, 'Colour').querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('title'), button(bar, 'Normal').getAttribute('aria-pressed')]).toEqual(['true', 'Blue', 'true'])
+    expect([button(bar, 'Bold').getAttribute('aria-pressed'), rowOf(bar, 'Colour').querySelector<HTMLElement>('.cal-line__dot')?.style.background, button(bar, 'Normal').getAttribute('aria-pressed')]).toEqual(['true', 'var(--table-text-blue)', 'true'])
     expect(rowOf(bar, 'Colour').querySelector('button[aria-pressed="true"]')).toBeNull()
     click(preview(row).querySelector('.link-pill__id') as Element)
     bar = toolbar(row) as HTMLElement
@@ -225,7 +227,7 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect(rows(bar)).toEqual(['Shape', 'Fill'])
     expect([...rowOf(bar, 'Shape').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Round', 'Square', 'Underline'])
     expect([...rowOf(bar, 'Fill').querySelectorAll('button[aria-pressed]')].map((b) => b.textContent)).toEqual(['Tint', 'None'])
-    expect(rowOf(bar, 'Fill').querySelectorAll('[role="radio"]')).toHaveLength(11)
+    expect(rowOf(bar, 'Fill').querySelector('.cal-line__colour')).not.toBeNull()
     expect([button(bar, 'Round').getAttribute('aria-pressed'), button(bar, 'Accent tint').getAttribute('aria-pressed'), button(bar, 'Strong')]).toEqual(['true', 'true', undefined])
     click(button(bar, 'Square'))
     expect(save).toHaveBeenLastCalledWith({ box: { shape: 'square' } })
@@ -233,13 +235,14 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect(save).toHaveBeenLastCalledWith({ box: { shape: 'underline' } })
     click(button(bar, 'No fill'))
     expect(save).toHaveBeenLastCalledWith({ box: { fill: 'none' } })
-    click(bar.querySelector('[role="radio"][title="Teal"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ box: { fill: 'teal' } })
+    click(rowOf(bar, 'Fill').querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Cyan"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ box: { fill: '#00ffff' } })
     const coloured = mount({ box: { fill: 'teal', strength: 'light' } })
     click(preview(coloured.row).querySelector('.wikilink') as Element)
     const bar2 = toolbar(coloured.row) as HTMLElement
     expect(rows(bar2)).toEqual(['Shape', 'Fill', 'Strength'])
-    expect([rowOf(bar2, 'Fill').querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('title'), button(bar2, 'Light').getAttribute('aria-pressed')]).toEqual(['Teal', 'true'])
+    expect([rowOf(bar2, 'Fill').querySelector<HTMLElement>('.cal-line__dot')?.style.background, button(bar2, 'Light').getAttribute('aria-pressed')]).toEqual(['var(--table-fill-solid-teal)', 'true'])
     click(button(bar2, 'Strong'))
     expect(coloured.save).toHaveBeenLastCalledWith({ box: { fill: 'teal', strength: 'strong' } })
     click(button(bar2, 'Medium'))
@@ -328,8 +331,9 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect(save).toHaveBeenLastCalledWith({ format: '{icon}{name} #{number}{mark}' })
     // The mark's own colour and size; Normal by default.
     expect(button(bar, 'Normal').getAttribute('aria-pressed')).toBe('true')
-    click(rowOf(bar, 'Colour').querySelector('[role="radio"][title="Red"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ format: '{icon}{name} #{number}{mark}', parts: { mark: { color: 'red' } } })
+    click(rowOf(bar, 'Colour').querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Red"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ format: '{icon}{name} #{number}{mark}', parts: { mark: { color: '#ff0000' } } })
     click(button(bar, 'Small'))
     expect(save).toHaveBeenLastCalledWith({ format: '{icon}{name} #{number}{mark}', parts: { mark: { size: 'small' } } })
   })
@@ -343,16 +347,15 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     for (const label of ['Pages and files', 'Cards']) {
       const colour = rowOf(bar, label)
       expect([...colour.querySelectorAll('button[aria-pressed]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Default', 'true'], ['Accent', 'false'], ['Text', 'false'], ['Muted', 'false']])
-      // The ten swatches, then Custom colour… last.
-      const radios = [...colour.querySelectorAll('[role="radio"]')]
-      expect(radios).toHaveLength(11)
-      expect([radios[10].getAttribute('aria-label'), radios[10].getAttribute('aria-checked')]).toEqual(['Custom colour…', 'false'])
+      expect(colour.querySelector('.cal-line__colour')).not.toBeNull()
     }
     expect(bar.querySelector('button[aria-label="Bold"]')).toBeNull()
-    click(rowOf(bar, 'Pages and files').querySelector('[role="radio"][title="Teal"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ parts: { icon: { color: 'teal', cardColor: 'kind' } } })
-    click(rowOf(bar, 'Cards').querySelector('[role="radio"][title="Teal"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ parts: { icon: { cardColor: 'teal' } } })
+    click(rowOf(bar, 'Pages and files').querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Cyan"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ parts: { icon: { color: '#00ffff', cardColor: 'kind' } } })
+    click(rowOf(bar, 'Cards').querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Cyan"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ parts: { icon: { cardColor: '#00ffff' } } })
     click(button(rowOf(bar, 'Cards'), 'Accent colour'))
     expect(save).toHaveBeenLastCalledWith({ parts: { icon: { cardColor: 'accent' } } })
     // A file of one colour (before YAZ-5972) shows it in both rows; Default on pages keeps the cards' colour.
@@ -360,7 +363,7 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     click(preview(coloured.row).querySelector('.file-icon') as Element)
     const bar2 = toolbar(coloured.row) as HTMLElement
     for (const label of ['Pages and files', 'Cards'])
-      expect([button(rowOf(bar2, label), "Default: the app's icon colours").getAttribute('aria-pressed'), rowOf(bar2, label).querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('title')]).toEqual(['false', 'Teal'])
+      expect([button(rowOf(bar2, label), "Default: the app's icon colours").getAttribute('aria-pressed'), rowOf(bar2, label).querySelector<HTMLElement>('.cal-line__dot')?.style.background]).toEqual(['false', 'var(--table-text-teal)'])
     expect([preview(coloured.row).style.getPropertyValue('--pill-icon-fg'), preview(coloured.row).style.getPropertyValue('--pill-card-icon-fg')]).toEqual(['var(--table-text-teal)', 'var(--table-text-teal)'])
     click(button(rowOf(bar2, 'Pages and files'), "Default: the app's icon colours"))
     expect(coloured.save).toHaveBeenLastCalledWith({ parts: { name: { bold: true }, icon: { cardColor: 'teal' } } })
@@ -374,18 +377,17 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect([preview(row).style.getPropertyValue('--pill-icon-fg'), preview(row).style.getPropertyValue('--pill-card-icon-fg')]).toEqual(['var(--table-text-red)', 'var(--table-text-teal)'])
     click(cardPill(row)!.querySelector('.card-icon') as Element)
     const bar = toolbar(row) as HTMLElement
-    expect(['Pages and files', 'Cards'].map((l) => rowOf(bar, l).querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('title'))).toEqual(['Red', 'Teal'])
+    expect(['Pages and files', 'Cards'].map((l) => rowOf(bar, l).querySelector<HTMLElement>('.cal-line__dot')?.style.background)).toEqual(['var(--table-text-red)', 'var(--table-text-teal)'])
   })
 
-  it('Custom colour… (YAZ-5972) ends every colour row: it opens the colour box; a pick saves #rrggbb; a hex shows on the swatch, selected', () => {
+  it('Custom colour… (YAZ-5972, YAZ-6750): unified ColourGrid `+` opens ColourBox; a pick saves #rrggbb; a hex shows on the swatch', () => {
     const { row, save } = mount(NO_LINK_PILLS)
     click(preview(row).querySelector('.link-pills-preview__name') as Element)
     const bar = toolbar(row) as HTMLElement
-    const custom = rowOf(bar, 'Colour').querySelector<HTMLElement>('.pill-toolbar__custom') as HTMLElement
-    expect([custom.textContent, custom.getAttribute('aria-checked'), custom.getAttribute('aria-expanded')]).toEqual(['Custom…', 'false', 'false'])
-    click(custom)
-    expect(custom.getAttribute('aria-expanded')).toBe('true')
-    const box = rowOf(bar, 'Colour').querySelector<HTMLElement>('.colour-box') as HTMLElement
+    const trigger = rowOf(bar, 'Colour').querySelector<HTMLElement>('.cal-line__colour') as HTMLElement
+    click(trigger)
+    click(document.body.querySelector<HTMLElement>('[data-item="custom-plus"]') as HTMLElement)
+    const box = document.body.querySelector<HTMLElement>('.colour-grid__drawer .colour-box') as HTMLElement
     expect(box.hidden).toBe(false)
     // Type R G B and press Enter: one finished pick.
     const fields = [...box.querySelectorAll<HTMLInputElement>('.colour-box__rgb input')]
@@ -397,31 +399,26 @@ describe('Settings › Link pills (YAZ-4924)', () => {
       fields[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     expect(save).toHaveBeenLastCalledWith({ parts: { name: { color: '#ff00aa' } } })
-    click(custom)
-    expect(box.hidden).toBe(true)
+    click(trigger)
 
-    // A stored hex: the swatch shows it and is the selected one; the named colours and swatches are not.
+    // A stored hex: the swatch shows it; named toggles are not pressed.
     const hexed = mount({ parts: { name: { color: '#ff00aa' } }, box: { fill: '#3366cc' } })
     expect(preview(hexed.row).style.getPropertyValue('--pill-name-fg')).toBe('#ff00aa')
     click(preview(hexed.row).querySelector('.link-pills-preview__name') as Element)
     const bar2 = toolbar(hexed.row) as HTMLElement
-    const checked = rowOf(bar2, 'Colour').querySelectorAll('[role="radio"][aria-checked="true"]')
-    expect([...checked].map((r) => r.getAttribute('aria-label'))).toEqual(['Custom colour… (#ff00aa)'])
-    expect((checked[0].querySelector('.settings__band-swatch') as HTMLElement).style.background).toMatch(/#ff00aa|rgb\(255, 0, 170\)/)
+    expect(rowOf(bar2, 'Colour').querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#ff00aa|rgb\(255, 0, 170\)/)
     expect(rowOf(bar2, 'Colour').querySelector('button[aria-pressed="true"]')).toBeNull()
     // The box: its Fill row too, and Strength shows for a custom fill.
     pick(select(bar2, 'What to style') as HTMLSelectElement, 'the box')
-    expect(rowOf(bar2, 'Fill').querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('aria-label')).toBe('Custom colour… (#3366cc)')
+    expect(rowOf(bar2, 'Fill').querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#3366cc|rgb\(51, 102, 204\)/)
     expect(rows(bar2)).toContain('Strength')
-    // The mark, every part and the icon's rows end with it too.
+    // The mark, every part and the icon's rows all use the unified ColourSwatchDropdown.
     const marked = mount({ format: '{icon} {name} {id}{mark}' })
     for (const part of ['the mark', 'the ID', 'the icon']) {
       click(preview(marked.row).querySelector('.link-pills-preview__name') as Element)
       const b = toolbar(marked.row) as HTMLElement
       pick(select(b, 'What to style') as HTMLSelectElement, part)
-      const colourRows = [...b.querySelectorAll<HTMLElement>('.pill-toolbar__row')].filter((r) => r.querySelector('.settings__band-colours') !== null)
-      expect(colourRows.length).toBeGreaterThan(0)
-      for (const r of colourRows) expect([...r.querySelectorAll('[role="radio"]')].at(-1)?.classList.contains('pill-toolbar__custom')).toBe(true)
+      expect(b.querySelectorAll('.cal-line__colour').length).toBeGreaterThan(0)
     }
   })
 
@@ -453,7 +450,7 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     click(preview(row).querySelector('.link-pill__mark') as Element)
     const bar = toolbar(row) as HTMLElement
     expect(rowOf(bar, 'Icon').querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('aria-label')).toBe('Diamond')
-    expect(rowOf(bar, 'Colour').querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('title')).toBe('Blue')
+    expect(rowOf(bar, 'Colour').querySelector<HTMLElement>('.cal-line__dot')?.style.background).toBe('var(--table-text-blue)')
     click(button(bar, 'Accent colour'))
     expect(save).toHaveBeenLastCalledWith({ format: '{name}{mark}', parts: { name: { color: 'blue' }, mark: { icon: 'diamond', color: 'accent' } } })
   })
@@ -484,8 +481,9 @@ describe('Settings › Link pills (YAZ-4924)', () => {
     expect(button(rowOf(hover, 'Style'), 'Wash').getAttribute('aria-pressed')).toBe('true')
     expect(button(rowOf(hover, 'Colour'), 'Auto hover colour').getAttribute('aria-pressed')).toBe('true')
     expect(button(rowOf(hover, 'Strength'), 'Subtle').getAttribute('aria-pressed')).toBe('true')
-    click(rowOf(hover, 'Colour').querySelector('[role="radio"][title="Purple"]') as Element)
-    expect(save).toHaveBeenLastCalledWith({ hover: { color: 'purple' } })
+    click(rowOf(hover, 'Colour').querySelector('.cal-line__colour') as Element)
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Purple"]') as Element)
+    expect(save).toHaveBeenLastCalledWith({ hover: { color: '#9900ff' } })
     click(button(rowOf(hover, 'Strength'), 'Strong'))
     expect(save).toHaveBeenLastCalledWith({ hover: { strength: 'strong' } })
     click(button(rowOf(hover, 'Style'), 'Off'))

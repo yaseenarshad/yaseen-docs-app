@@ -1,4 +1,5 @@
 import { nextColour } from '@client/editor/table/tableLook'
+import { highlightContrastTone } from '@shared/palette'
 import { TABLE_LOOK_DEFAULTS, type TableLookSettings } from '@shared/tableLook'
 import { calendarLook, type CalendarLook } from './calendarLook'
 
@@ -57,6 +58,12 @@ export function applyTableLook(table: HTMLTableElement, look: PhoneTableLook | n
     if (part === 'color' && value.startsWith('#')) table.style.setProperty('--table-header-hue', value)
     if (part === 'text' && value.startsWith('#')) table.style.setProperty('--table-header-ink', value)
   }
+  const hColor = table.getAttribute('data-header-color')
+  const hStrength = table.getAttribute('data-header-strength')
+  const hText = table.getAttribute('data-header-text')
+  const hTone = hColor?.startsWith('#') && hStrength !== 'off' && (hText === null || hText === 'full') ? highlightContrastTone(hColor) : null
+  if (hTone !== null) table.style.setProperty('--table-header-auto-ink', hTone === 'dark' ? '#ffffff' : '#1e1e1e')
+  else table.style.removeProperty('--table-header-auto-ink')
   // YAZ-5567: the subheader rows' look, part by part, as the header row's; their sticky choice when the table has none.
   const ds = TABLE_LOOK_DEFAULTS.tableSubheaderRow
   for (const [part, value] of Object.entries(look.tableSubheaderRow) as [keyof typeof ds, string | null][]) {
@@ -65,6 +72,12 @@ export function applyTableLook(table: HTMLTableElement, look: PhoneTableLook | n
     if (part === 'color' && value.startsWith('#')) table.style.setProperty('--table-subheader-hue', value)
     if (part === 'text' && value.startsWith('#')) table.style.setProperty('--table-subheader-ink', value)
   }
+  const sColor = table.getAttribute('data-subheader-color')
+  const sStrength = table.getAttribute('data-subheader-strength')
+  const sText = table.getAttribute('data-subheader-text')
+  const sTone = sColor?.startsWith('#') && sStrength !== 'off' && (sText === null || sText === 'full') ? highlightContrastTone(sColor) : null
+  if (sTone !== null) table.style.setProperty('--table-subheader-auto-ink', sTone === 'dark' ? '#ffffff' : '#1e1e1e')
+  else table.style.removeProperty('--table-subheader-auto-ink')
   if (!look.tableStickySubheaders && !table.hasAttribute('data-sticky-subheaders')) table.setAttribute('data-sticky-subheaders', 'off')
   // A table with a comment had its freeze and Clip from it (`applyTableFile`, with the vault's defaults).
   if (table.hasAttribute('data-table-look-own')) return

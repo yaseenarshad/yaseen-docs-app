@@ -196,8 +196,16 @@
   background-color: var(--bg);
   background-image: linear-gradient(var(--table-cell-tint), var(--table-cell-tint));
   font-weight: var(--table-header-weight, 600);
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor));
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 0) * 100%), currentColor)));
   text-align: var(--table-header-align, left);
+}
+.super-view[data-table-header-color^='#']:not([data-table-header-strength='off']) thead th {
+  --table-cell-tint: var(--table-header-hue);
+}
+@container style(--table-header-hex: on) {
+  .super-view:not([data-table-header-color]):not([data-table-header-strength='off']) thead th {
+    --table-cell-tint: var(--table-header-hue);
+  }
 }
 
 /* S3: the group headers stick under the column header, one row height a level, as on folder pages. */

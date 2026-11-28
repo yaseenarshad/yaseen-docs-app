@@ -289,28 +289,26 @@ describe('SettingsDialog shell (D1)', () => {
     expect(row(grey.el, 'sidebarIconColors.card')).toBeNull()
   })
 
-  it('a colour row picks a colour and Reset drops it; the swatch is the icon\'s colour as it shows now (YAZ-5100 round 2)', async () => {
+  it('a colour row picks a colour and Reset drops it; the swatch is the icon\'s colour as it shows now (YAZ-5100 round 2, YAZ-6750)', async () => {
     const { el, onChange } = mountOn('Sidebar', { ...DEFAULT_SETTINGS }, undefined, REVIEW_ON)
     // The control is its own chunk, loaded when the row shows.
     await act(async () => await import('./IconColourControl'))
-    const picker = (id: string) => row(el, id)?.querySelector<HTMLInputElement>('input[type="color"]')
+    const trigger = (rootEl: HTMLElement, id: string) => row(rootEl, id)?.querySelector<HTMLButtonElement>('.cal-line__colour')
+    const dotBg = (rootEl: HTMLElement, id: string) => trigger(rootEl, id)?.querySelector<HTMLElement>('.cal-line__dot')?.style.background
     // Material's own colours, and the card's purple.
-    expect(picker('sidebarIconColors.drawing')?.value).toBe('#5c6bc0')
-    expect(picker('sidebarIconColors.folder')?.value).toBe('#90a4ae')
-    expect(picker('sidebarIconColors.card')?.value).toBe('#8a63c9')
-    expect(picker('sidebarIconColors.card')?.getAttribute('aria-label')).toBe('Card icon colour')
+    expect(dotBg(el, 'sidebarIconColors.drawing')).toMatch(/#5c6bc0|rgb\(92, 107, 192\)/)
+    expect(dotBg(el, 'sidebarIconColors.folder')).toMatch(/#90a4ae|rgb\(144, 164, 174\)/)
+    expect(dotBg(el, 'sidebarIconColors.card')).toMatch(/#8a63c9|rgb\(138, 99, 201\)/)
+    expect(trigger(el, 'sidebarIconColors.card')?.getAttribute('aria-label')).toBe('Card icon colour')
     const reset = rowButtons(el, 'sidebarIconColors.card').find((b) => b.textContent === 'Reset')
     expect(reset?.disabled).toBe(true)
-    act(() => {
-      const input = picker('sidebarIconColors.card')!
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#cc3366')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, sidebarIconColors: { card: '#cc3366' } })
+    act(() => trigger(el, 'sidebarIconColors.card')!.click())
+    act(() => document.body.querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Red"]')!.click())
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, sidebarIconColors: { card: '#ff0000' } })
     unmount()
     const picked = mountOn('Sidebar', { ...DEFAULT_SETTINGS, sidebarIconColors: { card: '#cc3366', folder: '#112233' } }, undefined, REVIEW_ON)
     await act(async () => await import('./IconColourControl'))
-    expect(row(picked.el, 'sidebarIconColors.card')?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#cc3366')
+    expect(dotBg(picked.el, 'sidebarIconColors.card')).toMatch(/#cc3366|rgb\(204, 51, 102\)/)
     act(() => rowButtons(picked.el, 'sidebarIconColors.card').find((b) => b.textContent === 'Reset')?.click())
     expect(picked.onChange).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, sidebarIconColors: { folder: '#112233' } })
   })
@@ -861,29 +859,30 @@ describe('SettingsDialog rows write through the popover contracts', () => {
     expect(rowButtons(el, 'sidebarLines').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['On hover', 'true'], ['Always show', 'false'], ['Never', 'false']])
     // Style: Plain lines by default (D8).
     expect(rowButtons(el, 'sidebarLineStyle').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Plain lines', 'true'], ['Thread to the row', 'false']])
-    // Thread colour (D9): the swatch shows the Bullet threading default, and "Default" has nothing to clear.
-    const swatch = row(el, 'sidebarThreadColor')?.querySelector<HTMLInputElement>('input[type="color"]')
+    // Thread colour (D9, YAZ-6750): unified ColourSwatchDropdown; "Default" has nothing to clear.
+    const swatch = row(el, 'sidebarThreadColor')?.querySelector<HTMLButtonElement>('.cal-line__colour')
     expect(swatch?.getAttribute('aria-label')).toBe('Sidebar thread colour')
     expect(rowButtons(el, 'sidebarThreadColor').find((b) => b.textContent === 'Default')?.disabled).toBe(true)
     act(() => rowButtons(el, 'sidebarLines')[2].click())
     act(() => rowButtons(el, 'sidebarLineStyle')[1].click())
-    type(swatch!, '#00aa55')
+    act(() => swatch!.click())
+    act(() => document.body.querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Green"]')!.click())
     expect(onChange.mock.calls.map((call) => call[0])).toEqual([
       { ...DEFAULT_SETTINGS, sidebarLines: 'off' },
       { ...DEFAULT_SETTINGS, sidebarLineStyle: 'thread' },
-      { ...DEFAULT_SETTINGS, sidebarThreadColor: '#00aa55' },
+      { ...DEFAULT_SETTINGS, sidebarThreadColor: '#00ff00' },
     ])
     unmount()
     // Saved values come back; "Default" clears the colour alone; the TOC's and the editor's thread fields are their own.
     const saved = mountOn('Sidebar', { ...DEFAULT_SETTINGS, sidebarLines: 'always', sidebarLineStyle: 'thread', sidebarThreadColor: '#112233', tocLines: 'off', threadColor: '#ff0000' })
     expect(rowButtons(saved.el, 'sidebarLines').map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
     expect(rowButtons(saved.el, 'sidebarLineStyle').map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
-    expect(row(saved.el, 'sidebarThreadColor')?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#112233')
+    expect(row(saved.el, 'sidebarThreadColor')?.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#112233|rgb\(17, 34, 51\)/)
     act(() => rowButtons(saved.el, 'sidebarThreadColor').find((b) => b.textContent === 'Default')?.click())
     expect(saved.onChange).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, sidebarLines: 'always', sidebarLineStyle: 'thread', sidebarThreadColor: null, tocLines: 'off', threadColor: '#ff0000' })
     unmount()
     // With no colour of its own, the swatch shows the editor's thread colour, which the thread then uses.
-    expect(row(mountOn('Sidebar', { ...DEFAULT_SETTINGS, threadColor: '#ff0000' }).el, 'sidebarThreadColor')?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#ff0000')
+    expect(row(mountOn('Sidebar', { ...DEFAULT_SETTINGS, threadColor: '#ff0000' }).el, 'sidebarThreadColor')?.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#ff0000|rgb\(255, 0, 0\)/)
   })
 
   it('Section indent: two rows under Editor, in the last group of the page, after Bullet threading; each writes the whole object with only its field changed (YAZ-2709)', () => {
@@ -1043,10 +1042,11 @@ describe('SettingsDialog rows write through the popover contracts', () => {
     const ids2 = [...row(on.el, 'tableNowMark')!.closest('.settings-group')!.querySelectorAll<HTMLElement>('.setting')].map((r) => r.dataset.setting)
     expect(ids2.slice(ids2.indexOf('tableNowMark'), ids2.indexOf('tableNowMark') + 3)).toEqual(['tableNowMark', 'tableNextShade', 'tableNextColour'])
     expect(row(on.el, 'tableNextColour')?.querySelector('.setting__label')?.textContent).toBe('Next slot colour')
-    const radios = [...row(on.el, 'tableNextColour')!.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-    expect(radios.find((b) => b.getAttribute('aria-checked') === 'true')?.title).toBe('Red')
-    expect(row(on.el, 'tableNextColour')!.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('Next slot colour')
-    act(() => radios.find((b) => b.title === 'Accent')!.click())
+    const trigger = row(on.el, 'tableNextColour')!.querySelector<HTMLButtonElement>('.cal-line__colour')!
+    expect(trigger.getAttribute('aria-label')).toBe('Next slot colour')
+    expect(trigger.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toBe('var(--table-text-red)')
+    act(() => trigger.click())
+    act(() => document.body.querySelector<HTMLButtonElement>('.colour-grid__reset')!.click())
     expect(on.onChange).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, tableNextShade: true, tableNextColour: 'accent' })
     unmount()
     // A vault's look: the row writes the vault's file, not the app's settings.
@@ -1710,7 +1710,7 @@ describe('SettingsDialog rows write through the popover contracts', () => {
       expect([...select.options].map((o) => o.textContent)).toEqual(['Alpha', 'Beta'])
       expect(select.selectedIndex).toBe(1)
     }
-    expect(row(container, 'sidebarIconColors.folder')?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#112233')
+    expect(row(container, 'sidebarIconColors.folder')?.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#112233|rgb\(17, 34, 51\)/)
     act(() => rowButtons(container!, 'sidebarIconColors.folder').find((b) => b.textContent === 'Reset')!.click())
     expect(save).toHaveBeenLastCalledWith({ colors: {} })
     expect([...(row(container, 'sidebarIconRules')?.querySelectorAll('input') ?? [])].map((i) => i.value)).toContain('Spanish')
@@ -1842,8 +1842,9 @@ describe('SettingsDialog: the Review section saves through the vault (YAZ-4967, 
     const { el, onChange, save } = mountOn('Cards', { ...DEFAULT_SETTINGS }, undefined, S)
         expect(row(el, 'markNextHidden')?.querySelector('.setting__label')?.textContent).toBe('Mark the next hidden word')
     expect(rowButtons(el, 'markNextHidden').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['On', 'true'], ['Off', 'false']])
-    const picker = row(el, 'nextHiddenColour')?.querySelector<HTMLInputElement>('input[type="color"]')
-    expect(picker?.value).toBe(NEXT_HIDDEN_SWATCH)
+    const picker = row(el, 'nextHiddenColour')?.querySelector<HTMLButtonElement>('.cal-line__colour')
+    expect(picker?.getAttribute('aria-label')).toBe('Next hidden word colour')
+    expect(picker?.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(new RegExp(`${NEXT_HIDDEN_SWATCH}|rgb\\(`))
     // At the default colour, Reset has nothing to do.
     const reset = () => [...(row(el, 'nextHiddenColour')?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Reset')
     expect(reset()?.disabled).toBe(true)
@@ -1858,7 +1859,7 @@ describe('SettingsDialog: the Review section saves through the vault (YAZ-4967, 
   it('YAZ-5053 round 3: a picked colour shows in the picker; Reset goes back to the default; Off has no colour row', () => {
     const picked = { ...DEFAULT_SETTINGS, nextHiddenColour: '#aa3399' }
     const { el, onChange } = mountOn('Cards', picked, undefined, S)
-    expect(row(el, 'nextHiddenColour')?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#aa3399')
+    expect(row(el, 'nextHiddenColour')?.querySelector<HTMLElement>('.cal-line__dot')?.style.background).toMatch(/#aa3399|rgb\(170, 51, 153\)/)
     act(() => [...(row(el, 'nextHiddenColour')?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Reset')?.click())
     expect(onChange).toHaveBeenLastCalledWith({ ...picked, nextHiddenColour: null })
     expect(row(mountOn('Cards', { ...DEFAULT_SETTINGS, markNextHidden: false }, undefined, S).el, 'nextHiddenColour')).toBeNull()

@@ -142,25 +142,26 @@ describe('YAZ-4794 demo: the page table Header row flyout, as the folder page', 
     tabs(view)[0].click()
   })
 
-  it('YAZ-4794 demo: Fill has Off · Light · Medium · Strong as a short switch (Light pressed, the default), then the colours ending in Black, then Custom colour…', async () => {
+  it('YAZ-4794 / YAZ-6750: Fill renders unified Google Docs 10×8 ColourGrid with No fill, 80 swatches, and + custom drawer (no redundant Strength bar)', async () => {
     const { view } = await openHeaderRow()
-    expect(bar(view).map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`)).toEqual(['Off', 'Light*', 'Medium', 'Strong'])
-    const colours = items(view).slice(1)
-    expect(colours.at(-2)).toBe('Black')
-    expect(colours.at(-1)).toBe('Custom colour…')
-    expect(colours).toHaveLength(HEADER_ROW_CHOICES.color.length + 1)
+    expect(bar(view)).toEqual([])
+    const grid = flyout(view).querySelector<HTMLElement>('.colour-grid')!
+    expect(grid).not.toBeNull()
+    expect(grid.querySelector('.colour-grid__reset')?.textContent).toBe('No fill')
+    expect(grid.querySelectorAll('.colour-grid__rows .colour-grid__dot')).toHaveLength(80)
+    expect(grid.querySelector('[data-item="custom-plus"]')).not.toBeNull()
   })
 
-  it('YAZ-6693 #6: Header and Subheader Custom colour… opens ColourBox (with Opacity for Fill, solid for Text) and saves custom hex', async () => {
+  it('YAZ-6693 #6 / YAZ-6750: Header and Subheader + custom drawer opens ColourBox (with Opacity for Fill, solid for Text) and saves custom hex', async () => {
     const { crepe, view } = await openHeaderRow()
     tabs(view)[0].click()
-    ;[...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Custom colour…')!.click()
-    const menuBox = () => document.querySelector<HTMLElement>('body > .table-colour-box')!
-    expect(menuBox().hidden).toBe(false)
-    const alpha = menuBox().querySelector<HTMLInputElement>('input[aria-label="Opacity"]')!
+    flyout(view).querySelector<HTMLButtonElement>('[data-item="custom-plus"]')!.click()
+    const drawerBox = () => flyout(view).querySelector<HTMLElement>('.colour-grid__drawer .colour-box')!
+    expect(drawerBox().hidden).toBe(false)
+    const alpha = drawerBox().querySelector<HTMLInputElement>('input[aria-label="Opacity"]')!
     expect(alpha).not.toBeNull()
     const pickRgb = (hex: string) => {
-      const fields = ['Red', 'Green', 'Blue'].map((n) => menuBox().querySelector<HTMLInputElement>(`input[aria-label="${n}"]`)!)
+      const fields = ['Red', 'Green', 'Blue'].map((n) => drawerBox().querySelector<HTMLInputElement>(`input[aria-label="${n}"]`)!)
       ;[1, 3, 5].forEach((offset, i) => {
         fields[i]!.value = String(parseInt(hex.slice(offset, offset + 2), 16))
         fields[i]!.dispatchEvent(new Event('input', { bubbles: true }))
@@ -172,55 +173,52 @@ describe('YAZ-4794 demo: the page table Header row flyout, as the folder page', 
     alpha.dispatchEvent(new Event('change', { bubbles: true }))
     expect(getMarkdownForSave(crepe)).toContain('<!-- table: header #1a2b3c80 -->')
 
-    // Text tab Custom colour… has no opacity slider and saves text-#rrggbb.
-    const reopenMenu = (label: string) => {
-      if (menuOf(view) === null) {
-        view.dom.parentElement!.querySelector<HTMLElement>('.operation-item')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
-      }
-      ;[...menuOf(view).querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"]')].find((b) => b.textContent === label)!.click()
-    }
-    reopenMenu('Header row')
+    // Text tab + custom drawer has no opacity slider and saves text-#rrggbb.
     tabs(view)[1].click()
-    ;[...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Custom colour…')!.click()
-    expect(menuBox().querySelector('input[aria-label="Opacity"]')).toBeNull()
+    flyout(view).querySelector<HTMLButtonElement>('[data-item="custom-plus"]')!.click()
+    expect(drawerBox().querySelector('input[aria-label="Opacity"]')).toBeNull()
     pickRgb('#ffffff')
     expect(getMarkdownForSave(crepe)).toContain('<!-- table: header #1a2b3c80 text-#ffffff -->')
 
-    // Subheader row also supports Custom colour… for Fill and Text.
-    reopenMenu('Subheader row')
+    // Subheader row also uses ColourGrid with Opacity on Fill.
+    ;[...menuOf(view).querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"]')].find((b) => b.textContent === 'Subheader row')!.click()
     tabs(view)[0].click()
-    ;[...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Custom colour…')!.click()
-    expect(menuBox().querySelector('input[aria-label="Opacity"]')).not.toBeNull()
+    flyout(view).querySelector<HTMLButtonElement>('[data-item="custom-plus"]')!.click()
+    expect(drawerBox().querySelector('input[aria-label="Opacity"]')).not.toBeNull()
     pickRgb('#434343')
     expect(getMarkdownForSave(crepe)).toContain('subheader #434343')
   })
 
-  it('YAZ-4794 demo: the Text tab shows Muted, Full, White and the colours; Style shows Weight and Align', async () => {
+  it('YAZ-4794 / YAZ-6750: Text tab shows Default text + Muted + 10×8 ColourGrid; Style shows Weight and Align', async () => {
     const { view } = await openHeaderRow()
     tabs(view)[1].click()
-    expect(items(view).slice(1, 4)).toEqual(['Muted', 'Full', 'White'])
+    const grid = flyout(view).querySelector<HTMLElement>('.colour-grid')!
+    expect(grid.querySelector('.colour-grid__reset')?.textContent).toBe('Default text')
+    expect(grid.querySelector('.colour-grid__dot[aria-label="Muted"]')).not.toBeNull()
+    expect(grid.querySelectorAll('.colour-grid__rows .colour-grid__dot')).toHaveLength(80)
     tabs(view)[2].click()
     expect(items(view).slice(1)).toEqual(['Bold', 'Regular', 'Follow column', 'Left', 'Center', 'Right'])
   })
 
-  it('YAZ-4794 demo: Strong, Black and White save `header black strong text-white` in the note', async () => {
+  it('YAZ-4794 / YAZ-6750: Black fill and White text swatches from ColourGrid save hex header comment in the note', async () => {
     const { crepe, view } = await openHeaderRow()
-    // The flyout opens on the tab last used (an earlier test left it on Style).
     tabs(view)[0].click()
-    bar(view).find((b) => b.textContent === 'Strong')!.click()
-    // A pick draws the menu again (it stays open); the flyout is found afresh each time.
-    const reopen = () => {
-      if (view.dom.parentElement!.querySelector('.ctx-menu__sub') !== null) return
-      ;[...menuOf(view).querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"]')].find((b) => b.textContent === 'Header row')!.click()
-    }
-    reopen()
-    expect(bar(view).find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent).toBe('Strong')
-    ;[...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Black')!.click()
-    reopen()
-    // The flyout stays on the tab it was on; Text is picked by hand.
+    flyout(view).querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Black"]')!.click()
     tabs(view)[1].click()
-    ;[...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'White')!.click()
-    expect(getMarkdownForSave(crepe)).toContain('<!-- table: header black strong text-white -->')
+    flyout(view).querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="White"]')!.click()
+    expect(getMarkdownForSave(crepe)).toContain('<!-- table: header #000000 text-#ffffff -->')
+  })
+
+  it('YAZ-6750: picking Fill hex then Style Weight in the same menu visit preserves the Fill hex', async () => {
+    const { crepe, view } = await openHeaderRow()
+    tabs(view)[0].click()
+    flyout(view).querySelector<HTMLButtonElement>('.colour-grid__dot[aria-label="Blue"]')!.click()
+    tabs(view)[2].click()
+    const regular = [...flyout(view).querySelectorAll<HTMLButtonElement>('.ctx-menu__item')].find((b) => b.textContent === 'Regular')!
+    regular.click()
+    const md = getMarkdownForSave(crepe)
+    expect(md).toContain('#0000ff')
+    expect(md).toContain('regular')
   })
 
   it('YAZ-4793 demo: "Plain, like any row" makes the header Off, Regular and Full in one pick (✓), and a second pick hands them back', async () => {

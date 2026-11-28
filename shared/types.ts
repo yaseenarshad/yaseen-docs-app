@@ -3123,31 +3123,38 @@ export const subheaderRowAttrs = (parts: Partial<HeaderRow>): Record<string, str
  */
 export const COLOR_STRENGTHS = ['light', 'medium', 'strong'] as const
 export type ColorStrength = (typeof COLOR_STRENGTHS)[number]
-export type ColorName = (typeof HEADER_ROW_CHOICES.color)[number]
+export type ColorName = (typeof HEADER_ROW_CHOICES.color)[number] | `#${string}`
 export interface ColorStrengthValue {
   color: ColorName
   strength: ColorStrength
 }
-/** The colour and strength `raw` names, or null: a word that is no colour, or a strength that is none. Case and spaces do not matter. */
+/** The colour and strength `raw` names, or null: supports named colours (`blue`, `blue light`) and hex (`#rrggbb`, `#rrggbbaa`, YAZ-6750). */
 export function readColorStrength(raw: unknown): ColorStrengthValue | null {
   if (typeof raw !== 'string') return null
-  const [color, strength = 'medium', more] = raw.trim().toLowerCase().split(/\s+/)
+  const trimmed = raw.trim()
+  if (HEADER_FILL_HEX_RE.test(trimmed)) {
+    return { color: trimmed.toLowerCase() as `#${string}`, strength: 'medium' }
+  }
+  const [color, strength = 'medium', more] = trimmed.toLowerCase().split(/\s+/)
   if (more !== undefined || !(HEADER_ROW_CHOICES.color as readonly string[]).includes(color) || !(COLOR_STRENGTHS as readonly string[]).includes(strength)) return null
   return { color: color as ColorName, strength: strength as ColorStrength }
 }
-/** The string a colour and strength are written as: `blue` for Medium, else `blue light`. */
-export const writeColorStrength = ({ color, strength }: ColorStrengthValue): string => (strength === 'medium' ? color : `${color} ${strength}`)
+/** The string a colour and strength are written as: hex as-is (`#c9daf8`), named `blue` for Medium, else `blue light`. */
+export const writeColorStrength = ({ color, strength }: ColorStrengthValue): string =>
+  color.startsWith('#') ? color.toLowerCase() : strength === 'medium' ? color : `${color} ${strength}`
 /**
- * A card's style in its page (YAZ-4906): three properties, snake_case as the app's own keys are (`show_page_file`).
- * `color` is the fill (`readColorStrength`); `text_color` one of the header row's Text choices (`readCardText`, no
+ * A card's style in its page (YAZ-4906, YAZ-6750): three properties, snake_case as the app's own keys are (`show_page_file`).
+ * `color` is the fill (`readColorStrength`: named or `#rrggbb[aa]`); `text_color` one of the header row's Text choices or `#rrggbb` (`readCardText`, no
  * key = full); `weight` is `bold` (`readCardWeight`, no key = regular).
  */
 export const CARD_STYLE_KEYS = { fill: 'color', text: 'text_color', weight: 'weight' } as const
-export type CardText = (typeof HEADER_ROW_CHOICES.text)[number]
+export type CardText = (typeof HEADER_ROW_CHOICES.text)[number] | `#${string}`
 export type CardWeight = (typeof HEADER_ROW_CHOICES.weight)[number]
 export function readCardText(raw: unknown): CardText | null {
-  const word = typeof raw === 'string' ? raw.trim().toLowerCase() : null
-  return word !== null && (HEADER_ROW_CHOICES.text as readonly string[]).includes(word) ? (word as CardText) : null
+  if (typeof raw !== 'string') return null
+  const word = raw.trim().toLowerCase()
+  if (HEADER_TEXT_HEX_RE.test(word)) return word as `#${string}`
+  return (HEADER_ROW_CHOICES.text as readonly string[]).includes(word) ? (word as CardText) : null
 }
 export function readCardWeight(raw: unknown): CardWeight | null {
   const word = typeof raw === 'string' ? raw.trim().toLowerCase() : null

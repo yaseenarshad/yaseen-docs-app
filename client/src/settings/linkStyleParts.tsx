@@ -3,7 +3,7 @@
  * one single source of truth for palette + custom colour swatches, B/I/U & named-colour toggles,
  * labelled toolbar rows, strength/hover options, and mark icon names.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
   LINK_PALETTE_COLORS,
   isLinkHex,
@@ -13,8 +13,7 @@ import {
   type LinkStrength,
   type SharedLinkMark,
 } from '@shared/linkStyle'
-import { capital } from '../editor/table/colours'
-import { ColourBox } from '../editor/highlightColourBox'
+import { ColourSwatchDropdown } from '../components/ColourGridControl'
 import type { Option } from './options'
 
 export const LINK_STRENGTH_OPTIONS: readonly Option<LinkStrength>[] = [
@@ -53,9 +52,9 @@ export const LINK_MARK_NAMES: Readonly<Record<SharedLinkMark, string>> = {
 const CUSTOM_START: LinkHex = '#000000'
 
 /**
- * The ten palette swatches as a radio row, then **Custom colour…** (YAZ-5972): a radio of its own,
- * checked while the value is a `#rrggbb`, showing that colour (else the words). Clicking opens the
- * app's colour box (`ColourBox`) on its own line under the swatches.
+ * Unified Google Docs 10×8 `ColourGrid` colour picker for link styling (YAZ-6750), replacing the
+ * old 10-swatch bar + raw `ColourBox`. Preserves display of legacy named `LinkPaletteColor` values
+ * on the swatch trigger while writing `#rrggbb` `LinkHex` values on new picks.
  */
 export function LinkColorSwatches({
   label,
@@ -69,55 +68,27 @@ export function LinkColorSwatches({
   onPick: (c: LinkPaletteColor | LinkHex) => void
 }) {
   const custom = isLinkHex(value) ? value : undefined
-  const [open, setOpen] = useState(false)
-  const holder = useRef<HTMLSpanElement>(null)
-  const box = useRef<ColourBox | null>(null)
-  const pick = useRef(onPick)
-  pick.current = onPick
-  const startAt = useRef(custom)
-  startAt.current = custom
-  useEffect(() => {
-    if (!open) return
-    if (box.current === null) {
-      box.current = new ColourBox(document, {
-        preview: () => {},
-        pick: (hex) => pick.current(hex.toLowerCase() as LinkHex),
-        close: () => setOpen(false),
-      })
-      holder.current?.append(box.current.el)
-    }
-    box.current.show(startAt.current ?? CUSTOM_START)
-    return () => box.current?.hide()
-  }, [open])
+  const isPalette = value !== undefined && (LINK_PALETTE_COLORS as readonly string[]).includes(value)
+  const preview =
+    custom ??
+    (isPalette
+      ? swatch(value as LinkPaletteColor)
+      : value === 'same'
+        ? 'var(--fg)'
+        : value === 'muted'
+          ? 'var(--fg-muted)'
+          : value === 'none'
+            ? 'transparent'
+            : 'var(--accent)')
   return (
-    <span className="settings__band-colours" role="radiogroup" aria-label={label}>
-      {LINK_PALETTE_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="radio"
-          aria-checked={value === c}
-          title={capital(c)}
-          className="settings__band-colour"
-          onClick={() => onPick(c)}
-        >
-          <span className="settings__band-swatch" style={{ background: swatch(c) }} aria-hidden />
-        </button>
-      ))}
-      <button
-        type="button"
-        role="radio"
-        aria-checked={custom !== undefined}
-        aria-expanded={open}
-        aria-label={custom === undefined ? 'Custom colour…' : `Custom colour… (${custom})`}
-        title={custom === undefined ? 'Custom colour…' : `Custom colour… ${custom}`}
-        className="settings__band-colour pill-toolbar__custom"
-        onClick={() => setOpen(!open)}
-      >
-        {custom === undefined ? 'Custom…' : <span className="settings__band-swatch" style={{ background: custom }} aria-hidden />}
-      </button>
-      <span ref={holder} className="pill-toolbar__custom-box" hidden={!open} />
-    </span>
+    <ColourSwatchDropdown
+      label={label}
+      value={value ?? null}
+      swatch={preview}
+      allowAlpha={false}
+      defaultBoxHex={custom ?? CUSTOM_START}
+      onPick={(hex) => onPick(hex.toLowerCase() as LinkHex)}
+    />
   )
 }
 

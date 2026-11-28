@@ -59,6 +59,7 @@ import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/
 import type { MarkdownNode, NodeSchema } from '@milkdown/kit/transformer'
 import { $prose, $remark } from '@milkdown/kit/utils'
 import type { Nodes, Table } from 'mdast'
+import { highlightContrastTone } from '@shared/palette'
 import { headerRowAttrs, headerRowOwn, HEADER_ROW_PARTS, subheaderRowAttrs, type HeaderRowOwn } from '@shared/types'
 import { joinNextComment } from '../joinComment'
 import { cellStartsAt, isMerged, rowFolded, rowNoDim, rowSubhead, tableHasMerge } from './cells'
@@ -250,9 +251,21 @@ function tableDomAttrs(attrs: Record<string, unknown>): Record<string, string> |
     out['data-table-zoom'] = String(level.zoom)
     style.push(`--table-zoom: ${level.zoom / 100}`)
   }
-  if (level.header?.color?.startsWith('#')) style.push(`--table-header-hue: ${level.header.color}`)
+  if (level.header?.color?.startsWith('#')) {
+    style.push(`--table-header-hue: ${level.header.color}`)
+    if (level.header.strength !== 'off' && (level.header.text === undefined || level.header.text === 'full')) {
+      const tone = highlightContrastTone(level.header.color)
+      style.push(`--table-header-auto-ink: ${tone === null ? 'initial' : tone === 'dark' ? '#ffffff' : '#1e1e1e'}`)
+    }
+  }
   if (level.header?.text?.startsWith('#')) style.push(`--table-header-ink: ${level.header.text}`)
-  if (level.subheader?.color?.startsWith('#')) style.push(`--table-subheader-hue: ${level.subheader.color}`)
+  if (level.subheader?.color?.startsWith('#')) {
+    style.push(`--table-subheader-hue: ${level.subheader.color}`)
+    if (level.subheader.strength !== 'off' && (level.subheader.text === undefined || level.subheader.text === 'full')) {
+      const tone = highlightContrastTone(level.subheader.color)
+      style.push(`--table-subheader-auto-ink: ${tone === null ? 'initial' : tone === 'dark' ? '#ffffff' : '#1e1e1e'}`)
+    }
+  }
   if (level.subheader?.text?.startsWith('#')) style.push(`--table-subheader-ink: ${level.subheader.text}`)
   if (style.length > 0) out.style = style.join('; ')
   Object.assign(out, headerRowAttrs(level.header ?? {}), subheaderRowAttrs(level.subheader ?? {}))

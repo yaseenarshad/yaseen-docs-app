@@ -173,6 +173,12 @@ function FlyoutMenu({ anchor, className, measureKey, onCloseFlyout, children }: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      if (
+        ref.current?.querySelector('.colour-grid__ctx') !== null ||
+        (document.activeElement instanceof Element && ref.current?.querySelector('.colour-grid__drawer:not([hidden])')?.contains(document.activeElement) === true)
+      ) {
+        return
+      }
       e.stopPropagation()
       close.current()
     }

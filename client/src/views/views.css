@@ -887,8 +887,8 @@
   top: 0;
   z-index: 3;
   font-weight: var(--table-header-weight, 600);
-  /* A text colour (YAZ-4794, `table.css`) wins over Muted / Full. */
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg)));
+  /* A text colour (YAZ-4794, `table.css`) wins over auto-contrast and Muted / Full. */
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg))));
   background: var(--bg);
 }
 
@@ -909,6 +909,16 @@
    Muted by default. `[data-table-id]` outranks the frozen cells' and the gutter's `--bg`. */
 .view-table[data-table-id] thead th {
   background: color-mix(in srgb, var(--table-header-hue, var(--fg)) calc(var(--table-header-strength, 6) * var(--table-header-scale, 1) * 1%), var(--bg));
+}
+.view-table[data-table-id]:where([data-table-header-color^='#']:not([data-table-header-strength='off'])) thead th {
+  --view-cell-fill: var(--table-header-hue);
+  background: linear-gradient(var(--table-header-hue), var(--table-header-hue)), var(--bg);
+}
+@container style(--table-header-hex: on) {
+  .view-table[data-table-id]:where(:not([data-table-header-color]):not([data-table-header-strength='off'])) thead th {
+    --view-cell-fill: var(--table-header-hue);
+    background: linear-gradient(var(--table-header-hue), var(--table-header-hue)), var(--bg);
+  }
 }
 
 .view-table .view-table__frozen {
@@ -2198,9 +2208,17 @@
   /* The header row's look (YAZ-4864 round 3): the view's `headerRow` over Settings › Tables, as custom properties on
      the row (`headerRowVars`), the folder table's formula (`.view-table thead th`). The day names keep their own size. */
   font-weight: var(--table-header-weight, 600);
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg)));
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg))));
   text-align: var(--table-header-align, left);
   background: color-mix(in srgb, var(--table-header-hue, var(--fg)) calc(var(--table-header-strength, 6) * var(--table-header-scale, 1) * 1%), var(--bg));
+}
+.view-cal__week[data-table-header-color^='#']:not([data-table-header-strength='off']) .view-cal__weekday {
+  background: linear-gradient(var(--table-header-hue), var(--table-header-hue)), var(--bg);
+}
+@container style(--table-header-hex: on) {
+  .view-cal__week:not([data-table-header-color]):not([data-table-header-strength='off']) .view-cal__weekday {
+    background: linear-gradient(var(--table-header-hue), var(--table-header-hue)), var(--bg);
+  }
 }
 
 /* A week row of days (YAZ-4858): row 1 the day heads, then one row per lane of bars, then the one-day cards. Each day
@@ -2629,6 +2647,19 @@
 :is(.view-cal__card, .view-board__card)[data-color] {
   background: color-mix(in srgb, var(--card-hue) var(--card-wash, 30%), var(--bg));
   border-color: color-mix(in srgb, var(--card-hue) 40%, var(--border));
+}
+/* Direct hex card fills from the unified Google Docs 10×8 ColourGrid (YAZ-6750), with auto-contrast ink when no explicit text colour is set. */
+:is(.view-cal__card, .view-board__card)[data-color^='#'] {
+  background: var(--card-fill);
+  border-color: color-mix(in srgb, var(--card-hue) 45%, var(--border));
+}
+:is(.view-cal__card, .view-board__card)[data-color^='#'][data-card-contrast='dark']:not([data-text]):not(.view-cal__card--crossed),
+:is(.view-cal__card, .view-board__card)[data-color^='#'][data-card-contrast='dark']:not([data-text]):not(.view-cal__card--crossed) :is(.view-cal__card-title, .view-cal__card-name, .view-board__title) {
+  color: #ffffff;
+}
+:is(.view-cal__card, .view-board__card)[data-color^='#'][data-card-contrast='light']:not([data-text]):not(.view-cal__card--crossed),
+:is(.view-cal__card, .view-board__card)[data-color^='#'][data-card-contrast='light']:not([data-text]):not(.view-cal__card--crossed) :is(.view-cal__card-title, .view-cal__card-name, .view-board__title) {
+  color: #1e1e1e;
 }
 
 /* A card's text colour and weight (YAZ-4906 round 2, `cardStyleAttrs`): the page's `text_color` (the header row's Text
@@ -3417,10 +3448,13 @@
   font-size: 12px;
   line-height: 18px;
   font-weight: var(--table-header-weight, 600);
-  color: var(--table-header-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg)));
+  color: var(--table-header-ink, var(--table-header-auto-ink, color-mix(in srgb, var(--fg-muted) calc(var(--table-header-mute, 1) * 100%), var(--fg))));
   background: color-mix(in srgb, var(--table-header-hue, var(--fg)) calc(var(--table-header-strength, 6) * var(--table-header-scale, 1) * 1%), var(--bg));
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 15%, transparent);
+}
+.view-style__chip[data-table-header-color^='#']:not([data-table-header-strength='off']) {
+  background: linear-gradient(var(--table-header-hue), var(--table-header-hue)), var(--bg);
 }
 /* The style panel and the folder ⚙'s list in a dropdown: the context menu's rows (`ctx-menu__item`, `fill-target`) at
    the menu's padding. */

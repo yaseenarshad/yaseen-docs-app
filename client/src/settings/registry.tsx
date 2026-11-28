@@ -75,8 +75,10 @@ import { formatTime } from '@shared/timeFormat'
 import { CalendarDayControl } from './CalendarDayControl'
 import { TimeFormatControl } from './TimeFormatControl'
 import { DEFAULT_NEW_PAGE_TITLE, renderTitleTemplate } from '../sidebar/createEntry'
-import { capital, fillSwatch, textSwatch } from '../editor/table/colours'
-import { TABLE_COLORS, type TableColor } from '../editor/table/tableComment'
+import { fillSwatch, headerRowStyle, textSwatch } from '../editor/table/colours'
+import type { TableColor } from '../editor/table/tableComment'
+import { ColourSwatchDropdown } from '../components/ColourGridControl'
+import type { Hex } from '../lib/colour'
 import type { PlaceVault } from '../sidebar/PlacePicker'
 import { IconRulesControl } from './IconRulesControl'
 import { MEMORY_SECTION } from './memorySection'
@@ -283,25 +285,29 @@ function ExplorePageZoomSetting({ ctx }: { ctx: SettingsCtx }) {
 }
 
 /**
- * "Band colour" (the YAZ-3818 demo): the accent, the cell toolbar's ten Fill colours (their swatches), and Custom….
- * YAZ-5541's "Next slot colour" is the same control, its table colours shown as their text colours (`nextColour`).
+ * "Band colour" & "Next slot colour" (YAZ-3818, YAZ-5541, upgraded to unified 10×8 ColourGrid in YAZ-6750):
+ * Accent (default) or any colour from the unified Google Docs 10×8 grid + shared CUSTOM row + `+` custom hex.
+ * Still renders legacy named table colour swatches on the trigger button.
  */
 function BandColourControl({ value, onChange, label = 'Band colour', swatchOf = fillSwatch }: { value: string; onChange: (next: string) => void; label?: string; swatchOf?: typeof fillSwatch }) {
-  const swatch = (colour: string) => <span className="settings__band-swatch" style={{ background: colour }} aria-hidden />
+  const preview = value === 'accent' ? 'var(--accent)' : value.startsWith('#') ? value : swatchOf(value as TableColor)
   return (
-    <span className="settings__band-colours" role="radiogroup" aria-label={label}>
-      <button type="button" role="radio" aria-checked={value === 'accent'} title="Accent" className="settings__band-colour" onClick={() => onChange('accent')}>
-        {swatch('var(--accent)')}
-      </button>
-      {TABLE_COLORS.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={value === c} title={capital(c)} className="settings__band-colour" onClick={() => onChange(c)}>
-          {swatch(swatchOf(c))}
+    <span className="settings__band-colours">
+      <ColourSwatchDropdown
+        label={label}
+        value={value === 'accent' ? null : value}
+        swatch={preview}
+        noneLabel="Accent (default)"
+        allowAlpha={false}
+        defaultBoxHex={value.startsWith('#') ? (value as Hex) : '#3b82f6'}
+        onPick={onChange}
+        onClear={() => onChange('accent')}
+      />
+      {value !== 'accent' && (
+        <button type="button" className="settings__option" onClick={() => onChange('accent')}>
+          Default
         </button>
-      ))}
-      <label className={`settings__band-colour settings__band-custom${value.startsWith('#') ? ' settings__band-colour--on' : ''}`} title="Custom colour…">
-        {value.startsWith('#') ? swatch(value) : 'Custom…'}
-        <input type="color" aria-label={`Custom ${label.toLowerCase()}`} value={value.startsWith('#') ? value : '#3b82f6'} onChange={(event) => onChange(event.target.value)} />
-      </label>
+      )}
     </span>
   )
 }
@@ -330,7 +336,7 @@ function HeaderRowControl({ value, onChange, defaults = DEFAULT_HEADER_ROW }: { 
   const plain = plainHeaderRow({ ...value, text: value.text ?? 'full' })
   return (
     <span className="settings__header-row">
-      <table className="header-row-preview" aria-label="Header row preview" {...headerRowAttrs(value)}>
+      <table className="header-row-preview" aria-label="Header row preview" {...headerRowAttrs(value)} style={headerRowStyle(value)}>
         <thead>
           <tr>
             {HEADER_ROW_PREVIEW.map(([head, , align]) => (
@@ -358,7 +364,13 @@ function HeaderRowControl({ value, onChange, defaults = DEFAULT_HEADER_ROW }: { 
           plainLabel="Plain, like any row"
           plainOn={plain}
           onPlain={() => onChange(plain ? { ...value, strength: defaults.strength, weight: defaults.weight, text: defaults.text } : { ...value, strength: 'off', weight: 'regular', text: 'full' })}
-          onPick={(part, next) => onChange({ ...value, [part]: next })}
+          onPick={(part, next) => {
+            const patch: Partial<HeaderRow> = { [part]: next } as Partial<HeaderRow>
+            if (part === 'color' && value.strength === 'off') {
+              patch.strength = defaults.strength === 'off' ? 'light' : defaults.strength
+            }
+            onChange({ ...value, ...patch })
+          }}
         />
         {HEADER_ROW_PARTS.some((part) => value[part] !== defaults[part]) && (
           <button type="button" className="settings__header-row-reset" onClick={() => onChange(defaults)}>
@@ -1482,12 +1494,15 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
             keywords: ['sidebar', 'color', 'accent'],
             render: ({ settings, onChange }) => (
               <>
-                <input
-                  type="color"
-                  className="settings__color"
-                  aria-label="Sidebar thread colour"
-                  value={settings.sidebarThreadColor ?? settings.threadColor ?? DEFAULT_THREAD_SWATCH}
-                  onChange={(e) => onChange({ ...settings, sidebarThreadColor: e.target.value })}
+                <ColourSwatchDropdown
+                  label="Sidebar thread colour"
+                  value={settings.sidebarThreadColor}
+                  swatch={settings.sidebarThreadColor ?? settings.threadColor ?? DEFAULT_THREAD_SWATCH}
+                  noneLabel="Default"
+                  allowAlpha={false}
+                  defaultBoxHex={(settings.sidebarThreadColor ?? settings.threadColor ?? DEFAULT_THREAD_SWATCH) as Hex}
+                  onPick={(hex) => onChange({ ...settings, sidebarThreadColor: hex })}
+                  onClear={() => onChange({ ...settings, sidebarThreadColor: null })}
                 />
                 <button
                   type="button"
@@ -1762,12 +1777,15 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
             keywords: ['thread colour', 'color', 'accent'],
             render: ({ settings, onChange }) => (
               <>
-                <input
-                  type="color"
-                  className="settings__color"
-                  aria-label="Line colour"
-                  value={settings.threadColor ?? DEFAULT_THREAD_SWATCH}
-                  onChange={(e) => onChange({ ...settings, threadColor: e.target.value })}
+                <ColourSwatchDropdown
+                  label="Line colour"
+                  value={settings.threadColor}
+                  swatch={settings.threadColor ?? DEFAULT_THREAD_SWATCH}
+                  noneLabel="Default"
+                  allowAlpha={false}
+                  defaultBoxHex={(settings.threadColor ?? DEFAULT_THREAD_SWATCH) as Hex}
+                  onPick={(hex) => onChange({ ...settings, threadColor: hex })}
+                  onClear={() => onChange({ ...settings, threadColor: null })}
                 />
                 <button
                   type="button"
@@ -1974,16 +1992,17 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
               return (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                   {([['added', 'Added'], ['changed', 'Changed'], ['clash', 'Clash']] as const).map(([k, lbl]) => (
-                    <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                    <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                       <span>{lbl}</span>
-                      <input
-                        type="color"
+                      <ColourSwatchDropdown
+                        label={`${lbl} border color`}
                         value={colors[k]}
-                        onChange={(e) => setColor(k, e.target.value)}
-                        aria-label={`${lbl} border color`}
-                        style={{ width: 22, height: 22, padding: 0, border: '1px solid var(--border)', borderRadius: 4, background: 'transparent', cursor: 'pointer' }}
+                        swatch={colors[k]}
+                        allowAlpha={false}
+                        defaultBoxHex={colors[k] as Hex}
+                        onPick={(hex) => setColor(k, hex)}
                       />
-                    </label>
+                    </span>
                   ))}
                   <button
                     type="button"
@@ -3209,12 +3228,15 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
             available: (ctx) => reviewOn(ctx) && ctx.settings.markNextHidden,
             render: ({ settings, onChange }) => (
               <>
-                <input
-                  type="color"
-                  className="settings__color"
-                  aria-label="Next hidden word colour"
-                  value={settings.nextHiddenColour ?? NEXT_HIDDEN_SWATCH}
-                  onChange={(e) => onChange({ ...settings, nextHiddenColour: e.target.value })}
+                <ColourSwatchDropdown
+                  label="Next hidden word colour"
+                  value={settings.nextHiddenColour}
+                  swatch={settings.nextHiddenColour ?? NEXT_HIDDEN_SWATCH}
+                  noneLabel="Default"
+                  allowAlpha={false}
+                  defaultBoxHex={(settings.nextHiddenColour ?? NEXT_HIDDEN_SWATCH) as Hex}
+                  onPick={(hex) => onChange({ ...settings, nextHiddenColour: hex })}
+                  onClear={() => onChange({ ...settings, nextHiddenColour: null })}
                 />
                 <button type="button" className="settings__option" disabled={settings.nextHiddenColour === null} onClick={() => onChange({ ...settings, nextHiddenColour: null })}>
                   Reset

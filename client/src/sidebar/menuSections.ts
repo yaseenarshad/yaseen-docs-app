@@ -109,7 +109,7 @@ export interface MenuParent extends MenuItemBase {
    * tabbed "Subheader row ›" panel (YAZ-4899, `editor/blockHandleMenu.ts` `fillFlyout`), one panel in one place. It
    * fills `host` (the flyout's box, with the editor menu's classes); `close` closes the whole menu.
    */
-  panel?: (host: HTMLElement, close: () => void) => void
+  panel?: (host: HTMLElement, close: () => void) => void | (() => void)
 }
 
 /** One button of a strip: its icon, its name as the tooltip and the accessible name, lit when `active`. */

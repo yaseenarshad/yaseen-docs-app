@@ -149,13 +149,14 @@ describe('WebLinksControl (YAZ-6584)', () => {
     const textColourGroup = sectionRow(el, 'Text colour')!
     click(btnByLabel(textColourGroup, 'Same as text'))
     expect(onChange).toHaveBeenLastCalledWith({ bold: true, italic: true, color: 'same' })
-    click(textColourGroup.querySelector('[role="radio"][title="Teal"]'))
-    expect(onChange).toHaveBeenLastCalledWith({ bold: true, italic: true, color: 'teal' })
+    click(textColourGroup.querySelector('.cal-line__colour'))
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Cyan"]'))
+    expect(onChange).toHaveBeenLastCalledWith({ bold: true, italic: true, color: '#00ffff' })
 
-    // Custom hex via shared ColourBox
-    const customBtn = textColourGroup.querySelector<HTMLButtonElement>('.pill-toolbar__custom')!
-    click(customBtn)
-    const rgbFields = [...textColourGroup.querySelectorAll<HTMLInputElement>('.colour-box__rgb input')]
+    // Custom hex via unified ColourGrid `+` drawer
+    click(textColourGroup.querySelector('.cal-line__colour'))
+    click(document.body.querySelector('[data-item="custom-plus"]'))
+    const rgbFields = [...document.body.querySelectorAll<HTMLInputElement>('.colour-grid__drawer .colour-box__rgb input')]
     act(() => {
       ;['17', '34', '51'].forEach((v, i) => {
         setter?.call(rgbFields[i], v)
@@ -163,6 +164,7 @@ describe('WebLinksControl (YAZ-6584)', () => {
       })
       rgbFields[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
+    click(textColourGroup.querySelector('.cal-line__colour'))
     expect(onChange).toHaveBeenLastCalledWith({ bold: true, italic: true, color: '#112233' })
     expect(el.querySelector<HTMLElement>('.web-links-preview')!.style.getPropertyValue('--ext-link-fg')).toBe('#112233')
   })
@@ -179,15 +181,16 @@ describe('WebLinksControl (YAZ-6584)', () => {
     expect(sectionRow(el, 'Box fill strength')).toBeNull()
 
     const boxFillGroup = sectionRow(el, 'Box fill')!
-    click(boxFillGroup.querySelector('[role="radio"][title="Blue"]'))
-    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'round', fill: 'blue' } })
+    click(boxFillGroup.querySelector('.cal-line__colour'))
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Blue"]'))
+    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'round', fill: '#0000ff' } })
     expect(sectionRow(el, 'Box fill strength')).not.toBeNull()
 
     click(btnByLabel(sectionRow(el, 'Box fill strength')!, 'Strong'))
-    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'round', fill: 'blue', strength: 'strong' } })
+    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'round', fill: '#0000ff', strength: 'strong' } })
 
     click(btnByLabel(boxShapeGroup, 'Square'))
-    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'square', fill: 'blue', strength: 'strong' } })
+    expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'square', fill: '#0000ff', strength: 'strong' } })
 
     click(btnByLabel(boxFillGroup, 'No fill'))
     expect(onChange).toHaveBeenLastCalledWith({ box: { shape: 'square', fill: 'none' } })
@@ -249,12 +252,13 @@ describe('WebLinksControl (YAZ-6584)', () => {
     expect(sectionRow(el, 'Hover colour')).not.toBeNull()
     expect(sectionRow(el, 'Hover strength')).not.toBeNull()
 
-    click(sectionRow(el, 'Hover colour')!.querySelector('[role="radio"][title="Purple"]'))
+    click(sectionRow(el, 'Hover colour')!.querySelector('.cal-line__colour'))
+    click(document.body.querySelector('.colour-grid__dot[aria-label="Purple"]'))
     click(btnByLabel(sectionRow(el, 'Hover strength')!, 'Strong'))
-    expect(onChange).toHaveBeenLastCalledWith({ hover: { color: 'purple', strength: 'strong' } })
+    expect(onChange).toHaveBeenLastCalledWith({ hover: { color: '#9900ff', strength: 'strong' } })
 
     click(btnByLabel(hoverStyleGroup, 'Text colour'))
-    expect(onChange).toHaveBeenLastCalledWith({ hover: { style: 'text', color: 'purple' } })
+    expect(onChange).toHaveBeenLastCalledWith({ hover: { style: 'text', color: '#9900ff' } })
     expect(sectionRow(el, 'Hover colour')).not.toBeNull()
     expect(sectionRow(el, 'Hover strength')).toBeNull()
 

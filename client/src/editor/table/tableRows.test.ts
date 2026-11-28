@@ -123,9 +123,9 @@ describe('the menu on a table', () => {
     const { view } = await openOnTable(`${SMALL}\n<!-- table: border 3px 20%, header plain, height tall -->\n`)
     const value = (label: string) => pickerNamed(view, label).querySelector('.block-menu-picker__value')!.textContent
     expect([value('Border thickness'), value('Border darkness')]).toEqual(['3px ▾', 'Default (20%) ▾'])
-    // `header plain` is the header row's Strength Off (YAZ-4774): the Header row flyout's Fill tab has Off pressed.
+    // `header plain` is the header row's Strength Off (YAZ-4774, YAZ-6750): the Header row flyout's Fill tab has "No fill" pressed.
     popupOf(view)!.querySelector<HTMLButtonElement>('.ctx-menu__item--parent')!.click()
-    expect(popupOf(view)!.querySelector('.ctx-menu__sub .fill-target--sub:not(.fill-target--switch) [aria-pressed="true"]')?.textContent).toBe('Off')
+    expect(popupOf(view)!.querySelector('.ctx-menu__sub .colour-grid__reset')?.getAttribute('aria-pressed')).toBe('true')
     expect(stripsOf(view).slice(1)).toEqual([
       'strip:Look:Stripes|Fit columns to the page~',
       'strip:Text:Align left*|Align center|Align right|Align top*|Align middle|Align bottom',

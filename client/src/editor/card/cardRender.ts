@@ -225,10 +225,10 @@ function sideOf(text: string): DocumentFragment {
 
 /** The variable a header part's value sets (`cardTable.css`'s mapping, as values: the eager CSS stays small). */
 const HEADER_VARS: Record<string, (value: string) => Record<string, string>> = {
-  color: (v) => (v.startsWith('#') ? { hue: v, scale: '1' } : { hue: v === 'gray' ? 'initial' : `var(--table-fill-solid-${v})`, scale: v === 'gray' ? '1' : v === 'black' ? '5' : '2.5' }),
-  strength: (v) => ({ strength: String({ off: 0, light: 6, medium: 12, strong: 20 }[v] ?? 6) }),
+  color: (v): Record<string, string> => (v.startsWith('#') ? { hue: v, scale: '1' } : { hue: v === 'gray' ? 'initial' : `var(--table-fill-solid-${v})`, scale: v === 'gray' ? '1' : v === 'black' ? '5' : '2.5', 'auto-ink': 'initial' }),
+  strength: (v): Record<string, string> => ({ strength: String({ off: 0, light: 6, medium: 12, strong: 20 }[v] ?? 6), ...(v === 'off' ? { 'auto-ink': 'initial' } : {}) }),
   weight: (v) => ({ weight: v === 'regular' ? '400' : 'initial' }),
-  text: (v): Record<string, string> => (v === 'muted' || v === 'full' ? { mute: v === 'muted' ? '1' : '0', ink: 'initial' } : { ink: v === 'white' ? '#fff' : v.startsWith('#') ? v : `var(--table-text-${v})` }),
+  text: (v): Record<string, string> => (v === 'muted' || v === 'full' ? { mute: v === 'muted' ? '1' : '0', ink: 'initial', ...(v === 'muted' ? { 'auto-ink': 'initial' } : {}) } : { ink: v === 'white' ? '#fff' : v.startsWith('#') ? v : `var(--table-text-${v})` }),
 }
 
 /**

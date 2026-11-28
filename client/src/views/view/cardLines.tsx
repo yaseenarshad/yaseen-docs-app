@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
+import { type CSSProperties, Fragment, type ReactNode } from 'react'
+import { highlightContrastTone } from '@shared/palette'
 import { CARD_STYLE_KEYS, readCardText, readCardWeight, readColorStrength } from '@shared/types'
 import { type Row, propertyLabel } from '../engine'
 import { propertyFormatOf } from '../columnFormat'
@@ -63,16 +64,39 @@ export function CardLine({ line, item, lead, className = '' }: { line: readonly 
 }
 
 /**
- * A card's own style (YAZ-4906): the page's `color` (`readColorStrength`: `blue`, `blue light`), `text_color` and
- * `weight` as the attributes views.css draws the card by, on a calendar card and a board card alike; a value the app
- * cannot read gives none.
+ * A card's own style (YAZ-4906, YAZ-6750): the page's `color` (`readColorStrength`: `blue`, `blue light`, or `#rrggbb[aa]`),
+ * `text_color` (named or `#rrggbb`) and `weight` as the attributes views.css draws the card by, on a calendar card and
+ * a board card alike; a value the app cannot read gives none.
  */
 export function cardStyleAttrs(properties: Readonly<Record<string, unknown>>): Record<string, string> {
   const out: Record<string, string> = {}
   const fill = readColorStrength(properties[CARD_STYLE_KEYS.fill])
-  if (fill !== null) Object.assign(out, { 'data-color': fill.color, 'data-color-strength': fill.strength })
+  if (fill !== null) {
+    out['data-color'] = fill.color
+    if (fill.color.startsWith('#')) {
+      const tone = highlightContrastTone(fill.color)
+      if (tone !== null) out['data-card-contrast'] = tone
+    } else {
+      out['data-color-strength'] = fill.strength
+    }
+  }
   const text = readCardText(properties[CARD_STYLE_KEYS.text])
   if (text !== null && text !== 'full') out['data-text'] = text
   if (readCardWeight(properties[CARD_STYLE_KEYS.weight]) === 'bold') out['data-weight'] = 'bold'
   return out
+}
+
+/** Inline CSS variables for hex card fills and hex card text colours (`YAZ-6750`). */
+export function cardStyleInline(properties: Readonly<Record<string, unknown>>): CSSProperties | undefined {
+  const vars: Record<string, string> = {}
+  const fill = readColorStrength(properties[CARD_STYLE_KEYS.fill])
+  if (fill !== null && fill.color.startsWith('#')) {
+    vars['--card-fill'] = fill.color
+    vars['--card-hue'] = fill.color
+  }
+  const text = readCardText(properties[CARD_STYLE_KEYS.text])
+  if (text !== null && text.startsWith('#')) {
+    vars['--card-ink'] = text
+  }
+  return Object.keys(vars).length > 0 ? (vars as CSSProperties) : undefined
 }

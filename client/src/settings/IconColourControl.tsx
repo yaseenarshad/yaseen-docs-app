@@ -3,6 +3,8 @@
  * Its own chunk, loaded when Settings shows a colour row: the registry keeps only the row's name, words and when it shows.
  */
 import type { SettingsState, SidebarIconColors, SidebarIconKind } from '@shared/types'
+import { ColourSwatchDropdown } from '../components/ColourGridControl'
+import type { Hex } from '../lib/colour'
 import { SIDEBAR_ICON_SWATCHES } from './options'
 
 /** Material's own colour of the kinds whose icon it draws as an image: the swatch while none is picked. */
@@ -32,15 +34,19 @@ export function builtInIconColour(kind: SidebarIconKind, settings: SettingsState
  */
 export default function IconColourControl({ kind, name, settings, colors, onColors }: { kind: SidebarIconKind; name: string; settings: SettingsState; colors: SidebarIconColors; onColors: (next: SidebarIconColors) => void }) {
   const own = colors[kind]
+  const builtIn = builtInIconColour(kind, settings)
   const drop = (): SidebarIconColors => Object.fromEntries(Object.entries(colors).filter(([k]) => k !== kind))
   return (
     <>
-      <input
-        type="color"
-        className="settings__color"
-        aria-label={`${name} icon colour`}
-        value={own ?? builtInIconColour(kind, settings)}
-        onChange={(e) => onColors({ ...colors, [kind]: e.target.value })}
+      <ColourSwatchDropdown
+        label={`${name} icon colour`}
+        value={own ?? null}
+        swatch={own ?? builtIn}
+        noneLabel="Default"
+        allowAlpha={false}
+        defaultBoxHex={builtIn as Hex}
+        onPick={(hex) => onColors({ ...colors, [kind]: hex })}
+        onClear={() => onColors(drop())}
       />
       <button type="button" className={`settings__option${own === undefined ? ' settings__option--active' : ''}`} disabled={own === undefined} onClick={() => onColors(drop())}>
         Reset

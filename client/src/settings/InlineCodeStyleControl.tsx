@@ -5,6 +5,8 @@
  */
 import { useEffect, useState } from 'react'
 import type { InlineCodeCustom, InlineCodePreset, InlineCodeStyle } from '@shared/types'
+import { ColourSwatchDropdown } from '../components/ColourGridControl'
+import type { Hex } from '../lib/colour'
 import { DEFAULT_CUSTOM_INLINE_CODE, inlineCodeAttr, inlineCodeVars, isCustomInlineCode } from './inlineCodeStyle'
 
 type ModeChoice = InlineCodePreset | 'custom'
@@ -120,12 +122,13 @@ export function InlineCodeStyleControl({ value, onChange }: InlineCodeStyleContr
               </div>
               {fgMode === 'hex' && (
                 <span className="inline-code-control__picker">
-                  <input
-                    type="color"
-                    className="settings__color"
-                    aria-label="Inline code text colour"
+                  <ColourSwatchDropdown
+                    label="Inline code text colour"
                     value={custom.fg}
-                    onChange={(e) => updateCustom({ fg: e.target.value })}
+                    swatch={custom.fg}
+                    allowAlpha={false}
+                    defaultBoxHex={custom.fg as Hex}
+                    onPick={(hex) => updateCustom({ fg: hex })}
                   />
                   <span className="inline-code-control__hex">{custom.fg}</span>
                 </span>
@@ -164,12 +167,13 @@ export function InlineCodeStyleControl({ value, onChange }: InlineCodeStyleContr
               </div>
               {bgMode === 'hex' && (
                 <span className="inline-code-control__picker">
-                  <input
-                    type="color"
-                    className="settings__color"
-                    aria-label="Inline code background colour"
+                  <ColourSwatchDropdown
+                    label="Inline code background colour"
                     value={custom.bg}
-                    onChange={(e) => updateCustom({ bg: e.target.value })}
+                    swatch={custom.bg}
+                    allowAlpha={false}
+                    defaultBoxHex={custom.bg as Hex}
+                    onPick={(hex) => updateCustom({ bg: hex })}
                   />
                   <span className="inline-code-control__hex">{custom.bg}</span>
                 </span>

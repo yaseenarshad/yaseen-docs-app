@@ -200,5 +200,15 @@ describe("the file's look on the phone (YAZ-5482)", () => {
     expect(table.style.getPropertyValue('--table-header-ink')).toBe('#ffffff')
     expect(table.style.getPropertyValue('--table-subheader-hue')).toBe('#1e3a5f80')
     expect(table.style.getPropertyValue('--table-subheader-ink')).toBe('#f0f0f0')
+
+    // Vault hex header/subheader with default (full/null) text computes auto-contrast ink.
+    const autoTable = document.createElement('table')
+    applyTableLook(autoTable, {
+      ...TABLE_LOOK_DEFAULTS,
+      tableHeaderRow: { ...TABLE_LOOK_DEFAULTS.tableHeaderRow, color: '#1c4587', text: null },
+      tableSubheaderRow: { ...TABLE_LOOK_DEFAULTS.tableSubheaderRow, color: '#fff2cc', text: null },
+    })
+    expect(autoTable.style.getPropertyValue('--table-header-auto-ink')).toBe('#ffffff')
+    expect(autoTable.style.getPropertyValue('--table-subheader-auto-ink')).toBe('#1e1e1e')
   })
 })

@@ -25,6 +25,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import type { Node as ProseNode } from '@milkdown/kit/prose/model'
 import { headerRowAttrs, headerRowOwn } from '@shared/types'
+import { headerRowStyle } from '../colours'
 import { closeHistory } from '@milkdown/kit/prose/history'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { verticalScrollParent } from '../../../lib/pinnedHeader'
@@ -530,7 +531,7 @@ export function SuperTable({ editor, getPos, table, active, found, zoom }: Super
           data-group-lines={def.lines ?? 'hover'}
           data-thread={def.thread === true ? '' : undefined}
           data-windowed={windowed ? '' : undefined}
-          style={{ '--super-gutter': `${Math.max(0, (def.group?.length ?? 0) * 12)}px` } as CSSProperties}
+          style={{ ...headerRowStyle(headerRowOwn(table.attrs.header)), '--super-gutter': `${Math.max(0, (def.group?.length ?? 0) * 12)}px` } as CSSProperties}
         >
           <thead>
             <tr>
