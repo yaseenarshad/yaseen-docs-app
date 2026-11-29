@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Row } from '@client/views/engine'
-import { MODES, agendaDays, emptyText, modeOf, periodOf, periodTitle, rollingMonth, rollingTarget, stepAnchor } from './calendarNav'
+import { MODES, agendaDays, agendaPeriod, emptyText, modeOf, periodOf, periodTitle, rollingMonth, rollingTarget, stepAnchor } from './calendarNav'
 
 /** YAZ-5597: which days each mode lists, its title, ‹ › and the empty words. Made-up days in November 2026 (the 15th a Sunday). */
 const row = (path: string) => ({ record: { path } }) as unknown as Row
@@ -68,5 +68,55 @@ describe('the calendar modes (YAZ-5597)', () => {
     expect(names(agendaDays(days, multi, null))).toEqual(['2026-10-01: past until 2026-10-05', '2026-11-01: a', '2026-11-13: trip until 2026-11-18', '2026-11-16: b', '2026-11-17: fair until 2026-11-25'])
     // A period's first day with its own pages: the running page first.
     expect(names(agendaDays(new Map([['2026-11-15', [row('c')]]]), multi, { start: '2026-11-15', end: '2026-11-21' }))[0]).toBe('2026-11-15: trip since 2026-11-13 until 2026-11-18, c')
+  })
+
+  it('Rolling Custom bounds (YAZ-6755): both bounds and half-open spans filter agendaDays', () => {
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'open', min: null, max: null })).toBeNull()
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'cards', min: '2026-09-01', max: '2026-12-31' })).toBeNull()
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'custom', min: null, max: null })).toBeNull()
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'custom', min: '2026-11-15', max: '2026-11-30' })).toEqual({
+      start: '2026-11-15',
+      end: '2026-11-30',
+    })
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'custom', min: '2026-11-15', max: null })).toEqual({
+      start: '2026-11-15',
+      end: null,
+    })
+    expect(agendaPeriod('rolling', '2026-11-15', true, { mode: 'custom', min: null, max: '2026-11-20' })).toEqual({
+      start: null,
+      end: '2026-11-20',
+    })
+    expect(agendaPeriod('month', '2026-11-15', true, { mode: 'custom', min: '2026-11-15', max: null })).toEqual({
+      start: '2026-11-01',
+      end: '2026-11-30',
+    })
+
+    const days = new Map([
+      ['2026-10-10', [row('oct')]],
+      ['2026-11-16', [row('nov')]],
+      ['2026-12-20', [row('dec')]],
+    ])
+    const multi = [{ row: row('trip'), start: '2026-11-13', end: '2026-11-18' }]
+
+    // Both bounds set.
+    expect(names(agendaDays(days, multi, { start: '2026-11-15', end: '2026-11-30' }))).toEqual([
+      '2026-11-15: trip since 2026-11-13 until 2026-11-18',
+      '2026-11-16: nov',
+    ])
+    // Half-open lower bound only (forward stays open).
+    expect(names(agendaDays(days, multi, { start: '2026-11-15', end: null }))).toEqual([
+      '2026-11-15: trip since 2026-11-13 until 2026-11-18',
+      '2026-11-16: nov',
+      '2026-12-20: dec',
+    ])
+    // Half-open upper bound only (backward stays open).
+    expect(names(agendaDays(days, multi, { start: null, end: '2026-11-20' }))).toEqual([
+      '2026-10-10: oct',
+      '2026-11-13: trip until 2026-11-18',
+      '2026-11-16: nov',
+    ])
+    // Bounded empty rolling text vs unbounded.
+    expect(emptyText('rolling', '2026-11-15', '2026-11-15', true, false)).toBe('No pages with a date.')
+    expect(emptyText('rolling', '2026-11-15', '2026-11-15', true, true)).toBe('No pages in this range.')
   })
 })
