@@ -190,7 +190,7 @@ function CalendarJumpPicker(props: {
       </div>
       <div className="folder-cal__picker-grid">
         {SHORT_MONTHS.map((label, i) => {
-          const ym = `${year}-${String(i + 1).padStart(2, '0')}`
+          const ym = `${String(year).padStart(4, '0')}-${String(i + 1).padStart(2, '0')}`
           const outOfBounds = (minMonth !== null && ym < minMonth) || (maxMonth !== null && ym > maxMonth)
           const populated = populatedMonths.has(ym)
           const current = ym === activeMonth

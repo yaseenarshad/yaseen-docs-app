@@ -4,7 +4,7 @@ import { GROUP_INDENTS, type Mutate, type ViewDef, type ViewSet, groupIndentOf, 
 import { TextField } from './TextField'
 import { cardWidth } from './cardWidth'
 import { type ColorStrengthValue, calLine, writeColorStrength } from '@shared/types'
-import { CALENDAR_CARD_STYLES, CALENDAR_SCALES, calLineColor, calendarCardColorOf, calendarCardStyleOf, calendarScaleOf, hideWeekendsDefault, hidesWeekends, monthLineColorOf, monthLineOf, monthShadeColorOf } from '../calendar'
+import { CALENDAR_CARD_STYLES, CALENDAR_RANGES, CALENDAR_SCALES, calLineColor, calendarCardColorOf, calendarCardStyleOf, calendarRangeModeOf, calendarScaleOf, dayOf, hideWeekendsDefault, hidesWeekends, monthLineColorOf, monthLineOf, monthShadeColorOf } from '../calendar'
 import { CalLineControls, CalendarCardColorPicker, MonthShadeColorPicker } from './CalendarLineControls'
 import { markerStyleOf } from './ListView'
 import { SubfoldersSwitch } from './SubfoldersSwitch'
@@ -187,6 +187,67 @@ export function ViewSettings({ def, view, own, viewIndex, onUpdate, dateColumns,
                 <RowLabel icon="endDate">End date</RowLabel>
                 <CalendarEndBy def={def} view={view} viewIndex={viewIndex} columns={dateColumns} onUpdate={onUpdate} />
               </label>
+              {/* Range (YAZ-6751): Open (default, absent in YAML), Card dates (dynamic [min, max]), or Custom (From / To). */}
+              <div className="view-settings-row">
+                <RowLabel icon="columnWidth">Range</RowLabel>
+                <ChoiceSeg
+                  label="Range"
+                  value={calendarRangeModeOf(view)}
+                  options={CALENDAR_RANGES}
+                  onChange={(next) =>
+                    onUpdate((d) => {
+                      const active = d.views[viewIndex]
+                      if (next === 'open') {
+                        delete active.calendarRange
+                        delete active.calendarFrom
+                        delete active.calendarTo
+                      } else if (next === 'cards') {
+                        active.calendarRange = 'cards'
+                        delete active.calendarFrom
+                        delete active.calendarTo
+                      } else {
+                        active.calendarRange = 'custom'
+                      }
+                    })
+                  }
+                />
+              </div>
+              {calendarRangeModeOf(view) === 'custom' && (
+                <>
+                  <label className="view-settings-row">
+                    <RowLabel icon="showBy">From</RowLabel>
+                    <input
+                      type="date"
+                      className="view-input"
+                      aria-label="From"
+                      value={dayOf(view.calendarFrom) ?? ''}
+                      onChange={(e) =>
+                        onUpdate((d) => {
+                          const v = e.target.value.trim()
+                          if (v === '') delete d.views[viewIndex].calendarFrom
+                          else if (dayOf(v) !== null) d.views[viewIndex].calendarFrom = v
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="view-settings-row">
+                    <RowLabel icon="endDate">To</RowLabel>
+                    <input
+                      type="date"
+                      className="view-input"
+                      aria-label="To"
+                      value={dayOf(view.calendarTo) ?? ''}
+                      onChange={(e) =>
+                        onUpdate((d) => {
+                          const v = e.target.value.trim()
+                          if (v === '') delete d.views[viewIndex].calendarTo
+                          else if (dayOf(v) !== null) d.views[viewIndex].calendarTo = v
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
             </>
           )}
           <p className="view-menu__label">Layout</p>
