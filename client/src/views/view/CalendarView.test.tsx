@@ -2526,4 +2526,74 @@ describe('calendar Range, bounds, state keying, and Rolling perf (YAZ-6751 / YAZ
     click(q(openPop, '[data-jump-month="2027-03"]'))
     expect(title(openCal.el)).toBe('March 2027')
   })
+
+  it('YAZ-6767: switching from Month to Rolling on a 2021 Card dates archive pins December 2021 under the sticky header', () => {
+    const page = document.createElement('div')
+    page.style.overflowY = 'auto'
+    document.body.appendChild(page)
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 700, width: 700, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const st = page.scrollTop
+      if (this === page) return box(0, 600)
+      if (this.classList.contains('view-cal__nav')) return box(Math.max(100 - st, 0), 36)
+      const g = this.closest<HTMLElement>('.view-cal__grid')
+      if (g === null) return box(0, 0)
+      const rows = [...g.querySelectorAll('[data-week]')]
+      if (this === g) return box(144 - st, 30 + rows.length * 100)
+      if (this.dataset.week !== undefined) return box(174 + rows.indexOf(this) * 100 - st, 100)
+      if (this.classList.contains('view-cal__week')) return box(Math.max(144 - st, 36), 30)
+      return box(0, 0)
+    })
+    try {
+      const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: ARCHIVE_2021 }, page)
+      expect(title(el)).toBe('December 2021')
+      click(q(el, '[data-scale="rolling"]'))
+      expect(title(el)).toBe('December 2021')
+      const decFirstWeek = q<HTMLElement>(el, '[data-week="2021-11-28"]')
+      expect(decFirstWeek.getBoundingClientRect().top).toBe(66)
+    } finally {
+      rectSpy.mockRestore()
+      page.remove()
+    }
+  })
+
+  it('YAZ-6768: 2-3 month Card dates archive in Rolling (<= 13 weeks) pins Latest month under the sticky header', () => {
+    const q4Archive = [rec('Oct', { due: '2021-10-05' }), rec('Nov', { due: '2021-11-12' }), rec('Dec', { due: '2021-12-28' })]
+    const page = document.createElement('div')
+    page.style.overflowY = 'auto'
+    document.body.appendChild(page)
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 700, width: 700, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const st = page.scrollTop
+      if (this === page) return box(0, 600)
+      if (this.classList.contains('view-cal__nav')) return box(Math.max(100 - st, 0), 36)
+      const g = this.closest<HTMLElement>('.view-cal__grid')
+      if (g === null) return box(0, 0)
+      const rows = [...g.querySelectorAll('[data-week]')]
+      if (this === g) return box(144 - st, 30 + rows.length * 100)
+      if (this.dataset.week !== undefined) return box(174 + rows.indexOf(this) * 100 - st, 100)
+      if (this.classList.contains('view-cal__week')) return box(Math.max(144 - st, 36), 30)
+      return box(0, 0)
+    })
+    try {
+      const { el } = mount(`${CALENDAR}    calendarScale: rolling\n    calendarRange: cards\n`, { records: q4Archive }, page)
+      expect(title(el)).toBe('December 2021')
+      const decFirstWeek = q<HTMLElement>(el, '[data-week="2021-11-28"]')
+      expect(decFirstWeek.getBoundingClientRect().top).toBe(66)
+    } finally {
+      rectSpy.mockRestore()
+      page.remove()
+    }
+  })
+
+  it('YAZ-6769: Jump Picker in Open Rolling clamps selectable months to Rolling ends so title never diverges from grid', () => {
+    const { el } = mount(`${CALENDAR}    calendarScale: rolling\n`, { records: RECORDS })
+    click(q(el, '.view-cal__month-btn'))
+    const pop = q(el, '.view-cal__jump')
+    // RECORDS ends Dec 15, 2026 -> Open Rolling ends 3 months forward (March 2027), so 2027-06 must be disabled.
+    click(q(pop, '[aria-label="Next year"]'))
+    expect(q<HTMLButtonElement>(pop, '[data-jump-month="2027-03"]').disabled).toBe(false)
+    expect(q<HTMLButtonElement>(pop, '[data-jump-month="2027-06"]').disabled).toBe(true)
+    expect(q<HTMLButtonElement>(pop, '[aria-label="Next year"]').disabled).toBe(true)
+  })
 })

@@ -332,14 +332,22 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     const clampedWeek = targetWeek < ends.first ? ends.first : targetWeek > ends.last ? ends.last : targetWeek
     const count = Math.min(ROLL_WEEKS, totalWeeks)
     const latest = addDays(ends.last, -7 * (count - 1))
-    const needsPin = totalWeeks > ROLL_WEEKS && clampedWeek > ends.first && (isLatest || clampedWeek > latest)
+    const needsPin = clampedWeek > ends.first && (isLatest || clampedWeek > latest)
     if (needsPin) return fit({ first: addDays(clampedWeek, -7 * ROLL_LEAD), count: ROLL_WEEKS, pin: clampedWeek })
     return fit({ first: clampedWeek, count: ROLL_WEEKS, pin: null })
   }
   const [roll, setRoll] = useState<Roll | null>(() => (rolling ? initialRollFor(range.home.day, range.home.label === 'Latest') : null))
-  // Leaving Rolling clears `roll` after commit so re-entering Rolling starts cleanly from `shownAnchor` (no render-time setState).
+  // Entering or leaving Rolling syncs `roll` after commit so switching Month/Week -> Rolling pins cleanly (YAZ-6767).
   useEffect(() => {
-    if (!rolling && roll !== null) setRoll(null)
+    if (!rolling && roll !== null) {
+      setRoll(null)
+      return
+    }
+    if (rolling && roll === null) {
+      const atLatestMonth = range.home.label === 'Latest' && range.max !== null && shownAnchor.slice(0, 7) === range.max.slice(0, 7)
+      setRoll(initialRollFor(shownAnchor, atLatestMonth))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolling, roll])
   // Cold async load & Range setting changes (YAZ-6751): snap to home on cold load before user navigation, or clamp/reset when Range changes.
   useEffect(() => {
@@ -703,10 +711,12 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   const isWeek = scale === 'week'
   /** Rolling's jump (YAZ-5588): a new window with `day`'s week at the top; the title names `anchorDay` (or that week's 4th day). */
   const rollTo = (day: DayKey, anchorDay?: DayKey) => {
-    // Never past its ends (YAZ-5609, YAZ-6751): ‹ › at the first or the last week stay there.
+    // Never past its ends (YAZ-5609, YAZ-6751, YAZ-6769): clamp both the pinned week and the header's anchor into Rolling's span.
     const week = weekDays(day, sundayFirst)[0]
     const pin = week < ends.first ? ends.first : week > ends.last ? ends.last : week
-    setAnchor(anchorDay ?? addDays(pin, 3))
+    const endDay = addDays(ends.last, 6)
+    const validAnchor = anchorDay !== undefined && anchorDay >= ends.first && anchorDay <= endDay ? anchorDay : addDays(pin, 3)
+    setAnchor(validAnchor)
     // `ROLL_LEAD` weeks above it drawn too.
     setRoll(fit({ first: addDays(pin, -7 * ROLL_LEAD), count: live?.count ?? ROLL_WEEKS, pin }))
   }
@@ -1119,11 +1129,13 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
           <CalendarJumpPopover
             anchor={titleRef.current}
             currentMonth={shownAnchor.slice(0, 7)}
-            minDay={range.min}
-            maxDay={range.max}
+            minDay={rolling ? ends.first : range.min}
+            maxDay={rolling ? addDays(ends.last, 6) : range.max}
             populatedMonths={populatedMonths}
             onPickMonth={(ym) => {
-              const target = clampDay(`${ym}-01`, range.min, range.max)
+              const lower = rolling ? ends.first : range.min
+              const upper = rolling ? addDays(ends.last, 6) : range.max
+              const target = clampDay(`${ym}-01`, lower, upper)
               jumpTo(target, target)
             }}
             onClose={() => setJumpOpen(false)}
