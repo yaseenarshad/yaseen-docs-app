@@ -89,7 +89,7 @@ test.describe('Calendar contextual range & Jump Picker (YAZ-6751)', () => {
     await scope.locator('.view-cal__today').click()
     await expect(scope.locator('.view-cal__month')).toHaveText('December 2021')
 
-    // Switch Range in View Settings to Open -> opens on Today and unlocks Next month.
+    // Switch Range in View Settings to Open -> keeps current month, labels button Today, and unlocks Next month.
     await scope.locator('.view-toolbar [aria-label="Columns and view"]').click()
     await scope.locator('.view-popover--properties .view-menu__tab[data-tab="view"]').click()
     await scope.locator('.view-popover--properties [role="group"][aria-label="Range"] button', { hasText: 'Open' }).click()

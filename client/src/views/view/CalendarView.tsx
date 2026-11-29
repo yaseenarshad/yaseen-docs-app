@@ -1129,12 +1129,12 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
           <CalendarJumpPopover
             anchor={titleRef.current}
             currentMonth={shownAnchor.slice(0, 7)}
-            minDay={rolling ? ends.first : range.min}
-            maxDay={rolling ? addDays(ends.last, 6) : range.max}
+            minDay={range.min ?? (rolling ? ends.first : null)}
+            maxDay={range.max ?? (rolling ? addDays(ends.last, 6) : null)}
             populatedMonths={populatedMonths}
             onPickMonth={(ym) => {
-              const lower = rolling ? ends.first : range.min
-              const upper = rolling ? addDays(ends.last, 6) : range.max
+              const lower = range.min ?? (rolling ? ends.first : null)
+              const upper = range.max ?? (rolling ? addDays(ends.last, 6) : null)
               const target = clampDay(`${ym}-01`, lower, upper)
               jumpTo(target, target)
             }}
