@@ -493,13 +493,45 @@
 .screen .folder-cal__nav {
   top: -12px;
 }
-.folder-cal__title {
+.folder-cal__heading {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+}
+.folder-cal__title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--tap);
+  padding: 4px 6px 4px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.folder-cal__title-btn:active {
+  background: var(--bg-side);
+}
+.folder-cal__title {
+  min-width: 0;
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
+  overflow-wrap: break-word;
+}
+.folder-cal__caret {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 120ms ease;
+}
+.folder-cal__title-btn[aria-expanded='true'] .folder-cal__caret {
+  transform: rotate(180deg);
 }
 .folder-cal__steps {
   display: flex;
@@ -523,6 +555,7 @@
 }
 .folder-cal__steps .btn:disabled {
   color: var(--fg-muted);
+  opacity: 0.45;
 }
 .folder-cal__modes {
   display: flex;
@@ -549,6 +582,89 @@
   background: var(--accent-soft);
   color: var(--fg);
   font-weight: 600;
+}
+/* YAZ-6755: touch-friendly Month/Year Jump Picker below the header, fitting cleanly within 375 px in light and dark modes. */
+.folder-cal__picker {
+  flex: 1 0 100%;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.folder-cal__picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.folder-cal__picker-year {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.folder-cal__picker-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  color: var(--fg);
+  font-size: 22px;
+  line-height: 1;
+}
+.folder-cal__picker-step:disabled {
+  color: var(--fg-muted);
+  opacity: 0.45;
+}
+.folder-cal__picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.folder-cal__picker-month {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.folder-cal__picker-month:active:not(:disabled) {
+  background: var(--bg-side);
+}
+.folder-cal__picker-month[aria-current='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--fg);
+  font-weight: 600;
+}
+.folder-cal__picker-month:disabled {
+  color: var(--fg-muted);
+  opacity: 0.4;
+  cursor: default;
+}
+.folder-cal__picker-dot {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 /* Today's date ringed, as the Mac's day number. */
 .folder-agenda__day--today .folder-agenda__day-name {
