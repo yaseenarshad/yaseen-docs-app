@@ -36,6 +36,7 @@ export interface GroupBySpec {
 
 /** A calendar's default card (pill) style (YAZ-6331): Soft Accent (default), Soft Slate, White + Bar, or White. */
 export type CalendarCardStyle = 'accent' | 'slate' | 'bar' | 'plain'
+export type CalendarRangeMode = 'open' | 'cards' | 'custom'
 
 export interface ViewDef {
   /** 'table' | 'cards' | 'list' | 'map' | 'board' (ours) | anything else (unknown, preserved) */
@@ -98,6 +99,12 @@ export interface ViewDef {
   dateProperty?: string
   /** A calendar's "End date" (YAZ-4858): the canonical date column a card ends on; a later end makes it a bar over its days. Absent = none. */
   endDateProperty?: string
+  /** A calendar's date range (YAZ-6751): `cards` clamps to earliest..latest dated card; `custom` clamps to `calendarFrom`..`calendarTo`. Absent = `open`. */
+  calendarRange?: CalendarRangeMode
+  /** Lower date bound (`YYYY-MM-DD`) when `calendarRange` is `custom` (YAZ-6751). Absent = open backward. */
+  calendarFrom?: string
+  /** Upper date bound (`YYYY-MM-DD`) when `calendarRange` is `custom` (YAZ-6751). Absent = open forward. */
+  calendarTo?: string
   /** A calendar's scale (YAZ-4558 D22): `week` = 7 tall day columns; `rolling` (YAZ-5588) = week rows that scroll with no month breaks. Absent = month. */
   calendarScale?: 'month' | 'week' | 'rolling'
   /** A calendar's card titles (YAZ-4558 D23): `wrap` = the full title on more lines. Absent = clip, one line with "…". */
