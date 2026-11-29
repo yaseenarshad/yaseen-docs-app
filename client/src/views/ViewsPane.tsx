@@ -1386,6 +1386,7 @@ export function ViewsPane({ parsed, onChange, root, folderPath, tabId, viewKey, 
         />
       ) : view.type === 'calendar' ? (
         <CalendarView
+          key={`${folderPath}\n${view.name}`}
           pageDoors={cardDoors()}
           hover={viewHover}
           readOnly={readOnly}

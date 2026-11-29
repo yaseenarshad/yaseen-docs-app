@@ -62,7 +62,7 @@ function ViewBody({ run, folded, onFold, place }: { run: ReturnType<typeof runFo
     case 'list':
       return <FolderCards run={run} />
     case 'calendar':
-      return <FolderCalendar run={run} place={place} />
+      return <FolderCalendar key={place} run={run} place={place} />
     default:
       return <p className="muted folder-view__none">This view shows on the Mac.</p>
   }

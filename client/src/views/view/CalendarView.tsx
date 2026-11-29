@@ -5,7 +5,7 @@ import { edgeScroller } from '../../lib/edgeScroll'
 import { type CardClick, openByKey } from '../../lib/openGesture'
 import { clickCard } from './cardClick'
 import {
-  type BarPlace, type CalendarScale, type DayKey, CALENDAR_SCALES, type Span, type SpanPreview, bucketByDay, addDays, calLineColor, calLineCss, calendarCardColorOf, calendarCardColorVars, calendarCardStyleOf, calendarStartColumn, dayLabel, dayOf, daysBetween, layoutWeek, monthEdges, monthLineColorOf, monthLineOf, monthShadeColorOf, monthShadeCss, monthStart, monthWeeks, rollingEnds, shadedMonth, spanDays, spanOf, timeFirst, timeOf,
+  type BarPlace, type CalendarScale, type DayKey, CALENDAR_SCALES, type Span, type SpanPreview, bucketByDay, addDays, calLineColor, calLineCss, calendarCardColorOf, calendarCardColorVars, calendarCardStyleOf, calendarStartColumn, canStepPeriod, clampDay, dayLabel, dayOf, daysBetween, layoutWeek, monthEdges, monthLineColorOf, monthLineOf, monthShadeColorOf, monthShadeCss, monthStart, monthWeeks, populatedMonthsOf, resolveCalendarRange, rollingEnds, shadedMonth, spanDays, spanOf, stepTooltip, timeFirst, timeOf,
   firstShownOfMonth, todayKey, weekDays, weekendHomes, weekendOf, weekLabel, withoutWeekends,
 } from '../calendar'
 import { type ColorStrengthValue, type IndexRecord, calLine, headerRowAttrs } from '@shared/types'
@@ -26,6 +26,7 @@ import { canonicalKey } from './keys'
 import { type PageWindowLink, currentItemClass, usePageWindowItems } from './PageWindow'
 import { PageContextMenu } from './PageContextMenu'
 import { Popover } from './Popover'
+import { CalendarJumpPopover } from './CalendarJumpPopover'
 import { type CardPageDoors, cardMenuItems } from './rowMenuItems'
 import { ItemName, useItemLock } from './ReadOnlyMark'
 import { FolderIcon } from './icons'
@@ -171,10 +172,12 @@ const toolbarOf = (root: HTMLElement): HTMLElement | null => root.parentElement?
 /** A bar over a weekend alone (YAZ-4858): with the weekends hidden it has no day on the grid, so it is a one-day card on its start's home day. */
 const weekendOnly = (span: Span): boolean => daysBetween(span.start, span.end) <= 1 && weekendOf(span.start) !== null && weekendOf(span.end) !== null
 
-/** The ‹ or › under a drag (YAZ-5604 item 13): its step, -1 or 1; null elsewhere. */
-function stepAt(el: Element | null): number | null {
-  const button = el?.closest<HTMLElement>('[data-cal-step]')
-  return button === null || button === undefined ? null : Number(button.dataset.calStep)
+/** The ‹ or › under a drag (YAZ-5604 item 13): its step, -1 or 1; null elsewhere or when disabled (YAZ-6751). */
+function stepAt(el: Element | null): -1 | 1 | null {
+  const button = el?.closest<HTMLButtonElement>('[data-cal-step]')
+  if (button === null || button === undefined || button.matches(':disabled')) return null
+  const step = Number(button.dataset.calStep)
+  return step === -1 || step === 1 ? step : null
 }
 
 /** The local midnight that starts the next day, in ms from now (YAZ-5604 item 1); a little after, so the clock has passed it. */
@@ -285,15 +288,103 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   }, [])
   // The view's "Folder icon" (YAZ-4848), through the page's folder context; on outside a folder page.
   const folderIcons = useContext(FolderPages)?.folderIcons ?? true
-  // The day whose month (or week) shows: today at first; Month's ‹ › set it to the 1st of a month.
-  const [anchor, setAnchor] = useState<DayKey>(todayKey)
-  const month = { y: Number(anchor.slice(0, 4)), m: Number(anchor.slice(5, 7)) - 1 }
+  // Committed buckets (YAZ-6751): filtered rows without bar-resize preview, so bounds stay stable mid-drag.
+  const committed = useMemo(() => bucketByDay(rows, dateKey, endKey), [rows, dateKey, endKey])
+  const hasDated = committed.days.size > 0 || committed.multi.length > 0
+  const rangeFrom = view.calendarFrom ?? ''
+  const rangeTo = view.calendarTo ?? ''
+  const rangeView = useMemo(
+    () => ({ calendarRange: view.calendarRange, calendarFrom: view.calendarFrom, calendarTo: view.calendarTo }),
+    [view.calendarRange, view.calendarFrom, view.calendarTo],
+  )
+  const range = useMemo(() => resolveCalendarRange(rangeView, committed.days.keys(), committed.multi, today), [rangeView, committed, today])
+  // The day whose month (or week) shows: contextual home on mount (YAZ-6751); Month's ‹ › step by month.
+  const [anchor, setAnchor] = useState<DayKey>(() => range.home.day)
+  /** True once the user explicitly clicks ‹, ›, home button, or scrolls Rolling (YAZ-6751). */
+  const userMoved = useRef(false)
+  /** True once this mount has seen at least one dated row (distinguishes cold async load from mid-session empty search). */
+  const hadDated = useRef(hasDated)
+  const prevRangeConfig = useRef({ mode: range.mode, from: rangeFrom, to: rangeTo })
+  const shownAnchor = range.min !== null || range.max !== null ? clampDay(anchor, range.min, range.max) : anchor
+  const month = { y: Number(shownAnchor.slice(0, 4)), m: Number(shownAnchor.slice(5, 7)) - 1 }
   const rolling = scale === 'rolling'
-  const [roll, setRoll] = useState<Roll | null>(null)
-  // The switch to Rolling keeps the place and leaves the page where it is: the window starts on the week of `anchor`
-  // (the month's 1st, Month's first row, or the shown week); the weeks above load once the page scrolls into it.
-  if (rolling && roll === null) setRoll({ first: weekDays(anchor, sundayFirst)[0], count: ROLL_WEEKS, pin: null })
-  if (!rolling && roll !== null) setRoll(null)
+  // Rolling's ends (YAZ-5609, YAZ-6751): bounded strictly in Card dates / Custom, open-forward in Open.
+  // When Card dates temporarily has 0 dated rows mid-session (e.g. Search), hold around `anchor` instead of jumping to `today`.
+  const emptyHoldDay = range.mode === 'cards' && !hasDated && hadDated.current ? anchor : null
+  const ends = useMemo(() => {
+    const dated: DayKey[] = [...committed.days.keys()]
+    for (const span of committed.multi) dated.push(span.start, span.end)
+    return rollingEnds(dated, emptyHoldDay ?? today, sundayFirst, range)
+  }, [committed, emptyHoldDay, today, sundayFirst, range])
+  const totalWeeks = daysBetween(ends.first, ends.last) / 7 + 1
+  /** Rolling's window inside its ends: no more weeks than they hold, its first week between them. */
+  const fit = (r: Roll): Roll => {
+    const count = Math.min(r.count, totalWeeks)
+    const latest = addDays(ends.last, -7 * (count - 1))
+    const aligned = weekDays(r.first, sundayFirst)[0]
+    const first = aligned < ends.first ? ends.first : aligned > latest ? latest : aligned
+    return first === r.first && count === r.count ? r : { ...r, first, count }
+  }
+  /** Initial Rolling window for a home/reset target: pins the first week of `max`'s month when opening at Latest on a multi-month range. */
+  const initialRollFor = (targetDay: DayKey, isLatest: boolean): Roll => {
+    const pinSource = isLatest && range.max !== null ? monthStart(range.max, 0) : targetDay
+    const targetWeek = weekDays(pinSource, sundayFirst)[0]
+    const clampedWeek = targetWeek < ends.first ? ends.first : targetWeek > ends.last ? ends.last : targetWeek
+    const count = Math.min(ROLL_WEEKS, totalWeeks)
+    const latest = addDays(ends.last, -7 * (count - 1))
+    const needsPin = clampedWeek > ends.first && (isLatest || clampedWeek > latest)
+    if (needsPin) return fit({ first: addDays(clampedWeek, -7 * ROLL_LEAD), count: ROLL_WEEKS, pin: clampedWeek })
+    return fit({ first: clampedWeek, count: ROLL_WEEKS, pin: null })
+  }
+  const [roll, setRoll] = useState<Roll | null>(() => (rolling ? initialRollFor(range.home.day, range.home.label === 'Latest') : null))
+  // Entering or leaving Rolling syncs `roll` after commit so switching Month/Week -> Rolling pins cleanly (YAZ-6767).
+  useEffect(() => {
+    if (!rolling && roll !== null) {
+      setRoll(null)
+      return
+    }
+    if (rolling && roll === null) {
+      const atLatestMonth = range.home.label === 'Latest' && range.max !== null && shownAnchor.slice(0, 7) === range.max.slice(0, 7)
+      setRoll(initialRollFor(shownAnchor, atLatestMonth))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rolling, roll])
+  // Cold async load & Range setting changes (YAZ-6751): snap to home on cold load before user navigation, or clamp/reset when Range changes.
+  useEffect(() => {
+    const prev = prevRangeConfig.current
+    const modeChanged = prev.mode !== range.mode
+    const customChanged = prev.from !== rangeFrom || prev.to !== rangeTo
+    prevRangeConfig.current = { mode: range.mode, from: rangeFrom, to: rangeTo }
+
+    if (!hadDated.current && hasDated) {
+      hadDated.current = true
+      if (!userMoved.current) {
+        setAnchor(range.home.day)
+        if (rolling) setRoll(initialRollFor(range.home.day, range.home.label === 'Latest'))
+        return
+      }
+    } else if (hasDated) {
+      hadDated.current = true
+    }
+
+    if (modeChanged || customChanged) {
+      const outOfBounds = (range.min !== null && anchor < range.min) || (range.max !== null && anchor > range.max)
+      if (outOfBounds) {
+        const target = modeChanged ? range.home.day : clampDay(anchor, range.min, range.max)
+        setAnchor(target)
+        if (rolling) setRoll(initialRollFor(target, range.home.label === 'Latest' && target === range.max))
+      } else if (rolling && (range.min !== null || range.max !== null)) {
+        setRoll((r) => (r === null ? r : fit(r)))
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDated, range.mode, range.min, range.max, range.home.day, range.home.label, rangeFrom, rangeTo, rolling])
+  const fallbackRoll: Roll | null = rolling ? { first: weekDays(shownAnchor, sundayFirst)[0], count: ROLL_WEEKS, pin: null } : null
+  const live = rolling ? fit(roll ?? fallbackRoll!) : null
+  const [rollBounds, setRollBounds] = useState(() => {
+    const top = live === null ? ends.first : (live.pin ?? live.first)
+    return { atStart: top <= ends.first, atEnd: top >= ends.last }
+  })
   const gridRef = useRef<HTMLDivElement>(null)
   /** The page's scroller while Rolling shows (`pageScroller`). */
   const scrollerRef = useRef<HTMLElement | null>(null)
@@ -301,8 +392,14 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   const onScrollRef = useRef<() => void>(() => undefined)
   /** The week row that keeps its place over a window change (YAZ-5588): its key and its top's distance below the grid's top. */
   const hold = useRef<{ week: DayKey; at: number } | null>(null)
+  /** Tracks scrollTop set programmatically by `useLayoutEffect` so synthetic scroll events do not mark `userMoved`. */
+  const programmaticScrollTop = useRef<number | null>(null)
   const [expanded, setExpanded] = useState<DayKey | null>(null)
   const [trayAll, setTrayAll] = useState(false)
+  /** Contextual Month/Year Jump Picker popover (YAZ-6754). */
+  const [jumpOpen, setJumpOpen] = useState(false)
+  const titleRef = useRef<HTMLButtonElement>(null)
+  const populatedMonths = useMemo(() => populatedMonthsOf(committed.days.keys(), committed.multi), [committed])
   /** A whole-card drag: `from` is the day it left (no write on a drop there), `base` the day a drop's shift counts from (YAZ-4858). */
   const [drag, setDrag] = useState<{ path: string; row: Row; from: DayKey | null; base: DayKey | null } | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -323,7 +420,10 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   /** A release after an edge drag clicks the card; that click opens nothing. */
   const resized = useRef(false)
   const preview = useMemo<SpanPreview | null>(() => (resize === null ? null : { path: resize.path, ...stretched(resize, resize.edge, resize.day) }), [resize])
-  const { days, multi, undated } = useMemo(() => bucketByDay(rows, dateKey, endKey, preview), [rows, dateKey, endKey, preview])
+  const { days, multi, undated } = useMemo(
+    () => (preview === null ? committed : bucketByDay(rows, dateKey, endKey, preview)),
+    [committed, rows, dateKey, endKey, preview],
+  )
   // While weekends hide, a bar over a Saturday and Sunday alone has no shown day: it is a one-day card on its start,
   // which `weekendHomes` takes to the Friday (or the Monday) as any weekend card.
   const { singles, bars } = useMemo(() => {
@@ -332,21 +432,6 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     for (const span of multi) if (weekendOnly(span)) singles.set(span.start, [...(singles.get(span.start) ?? []), span.row])
     return { singles, bars: multi.filter((span) => !weekendOnly(span)) }
   }, [days, multi, hideWeekends])
-  // Rolling's ends (YAZ-5609): a few months before the first dated card and after the last, today always in.
-  const ends = useMemo(() => {
-    const dated: DayKey[] = [...days.keys()]
-    for (const span of multi) dated.push(span.start, span.end)
-    return rollingEnds(dated, today, sundayFirst)
-  }, [days, multi, today, sundayFirst])
-  const totalWeeks = daysBetween(ends.first, ends.last) / 7 + 1
-  /** Rolling's window inside its ends: no more weeks than they hold, its first week between them. */
-  const fit = (r: Roll): Roll => {
-    const count = Math.min(r.count, totalWeeks)
-    const latest = addDays(ends.last, -7 * (count - 1))
-    const first = r.first < ends.first ? ends.first : r.first > latest ? latest : r.first
-    return first === r.first && count === r.count ? r : { ...r, first, count }
-  }
-  const live = roll === null ? null : fit(roll)
   // The card's lines (YAZ-4857): the view's shown columns in the board's layout (`cardLines`), less the date columns the
   // card sits on; the name's line holds the time and the weekend mark. Once per view or records change.
   const lines = useMemo(() => {
@@ -361,11 +446,11 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   const allWeeks = useMemo(
     () =>
       scale === 'week'
-        ? [weekDays(anchor, sundayFirst)]
+        ? [weekDays(shownAnchor, sundayFirst)]
         : scale === 'rolling'
-          ? Array.from({ length: rollCount }, (_, w) => weekDays(addDays(rollFirst ?? weekDays(anchor, sundayFirst)[0], 7 * w), sundayFirst))
+          ? Array.from({ length: rollCount }, (_, w) => weekDays(addDays(rollFirst ?? weekDays(shownAnchor, sundayFirst)[0], 7 * w), sundayFirst))
           : monthWeeks(month.y, month.m, sundayFirst),
-    [scale, anchor, month.y, month.m, sundayFirst, rollFirst, rollCount],
+    [scale, shownAnchor, month.y, month.m, sundayFirst, rollFirst, rollCount],
   )
   const weeks = useMemo(() => (hideWeekends ? allWeeks.map(withoutWeekends) : allWeeks), [allWeeks, hideWeekends])
   // Each week row's bars and lanes (YAZ-4858), once per rows or page change. With a sort the bars follow it, as the
@@ -396,20 +481,41 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
   }, [weeks, layouts, dayCap, barCap])
   // The page window (YAZ-4547 D24): day by day across the days on screen, a day's bars first (a bar once, on its first
   // day there), then its timed cards (every card, also those behind "+N more"), then "No date". Rolling steps through
-  // every week between its ends, not only the drawn ones (YAZ-5648 #2): a step to an undrawn week moves the window there.
-  // Once per rows or page change.
-  const spanWeeks = rolling ? totalWeeks : 0
+  // every populated week between its ends in O(populatedWeeks) (YAZ-5648 #2, YAZ-6751): a step to an undrawn week moves
+  // the window there without walking empty years caused by an outlier card.
+  const rollWalk = useMemo(() => {
+    if (!rolling || dateKey === null) return null
+    const endDay = addDays(ends.last, 6)
+    const weekStarts = new Set<DayKey>()
+    const addWeek = (day: DayKey) => {
+      const w = weekDays(day, sundayFirst)[0]
+      if (w >= ends.first && w <= ends.last) weekStarts.add(w)
+    }
+    for (const day of singles.keys()) {
+      if (day < ends.first || day > endDay) continue
+      addWeek(day)
+      // Sunday-first + Hide weekends maps a Sunday card to the Friday in the previous week when that Friday is in span.
+      if (hideWeekends && sundayFirst && weekendOf(day) === 'Sun') addWeek(addDays(day, -2))
+    }
+    for (const span of bars) {
+      if (span.end < ends.first || span.start > endDay) continue
+      let first = span.start < ends.first ? ends.first : span.start
+      if (hideWeekends) {
+        const wk = weekendOf(first)
+        if (wk !== null) first = addDays(first, wk === 'Sat' ? 2 : 1)
+        if (first > span.end || first > endDay) continue
+      }
+      addWeek(first)
+    }
+    const all = [...weekStarts].sort().map((w) => weekDays(w, sundayFirst))
+    const shown = hideWeekends ? all.map(withoutWeekends) : all
+    return dayOrder(shown, shown.map((week) => layoutWeek(week, bars, sorted)), cardsByDay(all, shown, singles, dateKey, hideWeekends))
+  }, [rolling, dateKey, ends.first, ends.last, sundayFirst, hideWeekends, bars, sorted, singles])
   const { windowOrder, dayOfCard } = useMemo(() => {
     if (dateKey === null) return { windowOrder: [], dayOfCard: new Map<string, DayKey>() }
-    let walk = { order: [] as Row[], dayOfCard: new Map<string, DayKey>() }
-    if (spanWeeks === 0) walk = dayOrder(weeks, layouts, dayCards)
-    else {
-      const all = Array.from({ length: spanWeeks }, (_, w) => weekDays(addDays(ends.first, 7 * w), sundayFirst))
-      const shown = hideWeekends ? all.map(withoutWeekends) : all
-      walk = dayOrder(shown, shown.map((week) => layoutWeek(week, bars, sorted)), cardsByDay(all, shown, singles, dateKey, hideWeekends))
-    }
+    const walk = rollWalk ?? dayOrder(weeks, layouts, dayCards)
     return { windowOrder: [...walk.order, ...undated], dayOfCard: walk.dayOfCard }
-  }, [weeks, layouts, dayCards, undated, dateKey, spanWeeks, ends.first, sundayFirst, hideWeekends, bars, sorted, singles])
+  }, [rollWalk, weeks, layouts, dayCards, undated, dateKey])
   const rootRef = useRef<HTMLDivElement>(null)
   // The mini window's card under a "+N more" (YAZ-3746 13J): that day (or `NO_DATE`, the tray) shows every card while
   // the window is on one of its hidden ones, so ‹ › and the arrow keys show each page highlighted; it folds again when
@@ -464,15 +570,33 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     const rowTop = (week: DayKey) => grid.querySelector<HTMLElement>(`[data-week="${week}"]`)?.getBoundingClientRect().top
     if (roll.pin !== null) {
       const at = rowTop(roll.pin)
-      if (at !== undefined) scroller.scrollTop += at - stuckLine(grid, scroller, toolbarHeight.current)
+      if (at !== undefined) {
+        const tb = toolbarHeight.current || (rootRef.current === null ? 0 : (toolbarOf(rootRef.current)?.getBoundingClientRect().height ?? 0))
+        scroller.scrollTop += at - stuckLine(grid, scroller, tb)
+        programmaticScrollTop.current = scroller.scrollTop
+      }
       hold.current = null
       return
     }
     const kept = hold.current
     hold.current = null
     const at = kept === null ? undefined : rowTop(kept.week)
-    if (kept !== null && at !== undefined) scroller.scrollTop += at - viewOf(scroller).top - kept.at
+    if (kept !== null && at !== undefined) {
+      scroller.scrollTop += at - viewOf(scroller).top - kept.at
+      programmaticScrollTop.current = scroller.scrollTop
+    }
   }, [rolling, roll])
+  // Sync Rolling boundary state after jumps, window shifts, or range expansions (only updates React state on boundary crossing).
+  useLayoutEffect(() => {
+    const grid = gridRef.current
+    if (!rolling || grid === null || rollFirst === null) return
+    const line = headOf(grid)?.getBoundingClientRect().bottom ?? grid.getBoundingClientRect().top
+    const domRows = [...grid.querySelectorAll<HTMLElement>('[data-week]')].map((row) => ({ week: row.dataset.week!, box: row.getBoundingClientRect() }))
+    const top = domRows.find((r) => r.box.bottom > line)?.week ?? roll?.pin ?? rollFirst
+    const atStart = top <= ends.first
+    const atEnd = top >= ends.last
+    setRollBounds((prev) => (prev.atStart === atStart && prev.atEnd === atEnd ? prev : { atStart, atEnd }))
+  }, [rolling, rollFirst, rollCount, roll, ends.first, ends.last])
   // Rolling listens to the page's scroll (YAZ-5588 round 3): it has no scroller of its own.
   const noDate = dateKey === null
   useEffect(() => {
@@ -585,18 +709,43 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     )
 
   const isWeek = scale === 'week'
-  /** Rolling's jump (YAZ-5588): a new window with `day`'s week at the top; the title names that week's month (its 4th day's, as the scroll's). */
-  const rollTo = (day: DayKey) => {
-    // Never past its ends (YAZ-5609): ‹ › at the first or the last week stay there.
+  /** Rolling's jump (YAZ-5588): a new window with `day`'s week at the top; the title names `anchorDay` (or that week's 4th day). */
+  const rollTo = (day: DayKey, anchorDay?: DayKey) => {
+    // Never past its ends (YAZ-5609, YAZ-6751, YAZ-6769): clamp both the pinned week and the header's anchor into Rolling's span.
     const week = weekDays(day, sundayFirst)[0]
     const pin = week < ends.first ? ends.first : week > ends.last ? ends.last : week
-    setAnchor(addDays(pin, 3))
+    const endDay = addDays(ends.last, 6)
+    const validAnchor = anchorDay !== undefined && anchorDay >= ends.first && anchorDay <= endDay ? anchorDay : addDays(pin, 3)
+    setAnchor(validAnchor)
     // `ROLL_LEAD` weeks above it drawn too.
     setRoll(fit({ first: addDays(pin, -7 * ROLL_LEAD), count: live?.count ?? ROLL_WEEKS, pin }))
   }
-  // Rolling's ‹ › step a week from the week at the top.
-  const step = (by: number) => (rolling ? rollTo(addDays(topWeek() ?? anchor, 7 * by)) : setAnchor((a) => (isWeek ? addDays(a, 7 * by) : monthStart(a, by))))
-  const goToday = () => (rolling ? rollTo(todayKey()) : setAnchor(todayKey()))
+  const canBack = rolling ? !rollBounds.atStart : canStepPeriod(scale, shownAnchor, range.min, range.max, -1, sundayFirst)
+  const canOn = rolling ? !rollBounds.atEnd : canStepPeriod(scale, shownAnchor, range.min, range.max, 1, sundayFirst)
+  /** Jump cleanly to `day` in Month, Week, or Rolling (also reusable by Jump Picker, YAZ-6751). */
+  const jumpTo = (day: DayKey, anchorDay?: DayKey) => {
+    userMoved.current = true
+    if (rolling) {
+      rollTo(day, anchorDay)
+      return
+    }
+    setAnchor(clampDay(anchorDay ?? day, range.min, range.max))
+  }
+  // Rolling's ‹ › step a week from the week at the top; Month/Week clamp inside [min, max].
+  const step = (by: number) => {
+    if (by < 0 ? !canBack : !canOn) return
+    userMoved.current = true
+    if (rolling) {
+      rollTo(addDays(topWeek() ?? shownAnchor, 7 * by))
+      return
+    }
+    setAnchor((a) => {
+      const base = range.min !== null || range.max !== null ? clampDay(a, range.min, range.max) : a
+      const next = isWeek ? addDays(base, 7 * by) : monthStart(base, by)
+      return clampDay(next, range.min, range.max)
+    })
+  }
+  const goHome = () => jumpTo(range.home.label === 'Latest' && range.max !== null ? monthStart(range.max, 0) : range.home.day, range.home.day)
   stepRef.current = step
   const unit = isWeek || rolling ? 'week' : 'month'
   // Tell months apart (YAZ-5608): Rolling's shade (On unless the view says Off) and the "Between months" line (Off unless set).
@@ -631,11 +780,18 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     const grid = gridRef.current
     const scroller = scrollerRef.current
     if (!rolling || grid === null || scroller === null || live === null) return
+    const isProgrammatic = programmaticScrollTop.current !== null && Math.abs(scroller.scrollTop - programmaticScrollTop.current) < 1
+    programmaticScrollTop.current = null
+    if (!isProgrammatic) userMoved.current = true
     const view = viewOf(scroller)
     const line = headLine(grid)
     const rows = rollRows()
     const seen = rows.filter((r) => r.box.bottom > line && r.box.top < view.bottom)
     if (seen.length === 0) return
+    const top = seen[0].week
+    const atStart = top <= ends.first
+    const atEnd = top >= ends.last
+    setRollBounds((prev) => (prev.atStart === atStart && prev.atEnd === atEnd ? prev : { atStart, atEnd }))
     // The title names the month that fills most of what shows (YAZ-5608): each shown day counts its row's height on
     // screen. The anchor is that month's first day in view, so Month opens on that month and Week on that week (YAZ-5609).
     const share = new Map<string, number>()
@@ -645,7 +801,7 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     }
     let most = ''
     for (const [m, part] of share) if (most === '' || part > share.get(most)!) most = m
-    if (most !== anchor.slice(0, 7)) setAnchor(seen.flatMap((r) => weekDays(r.week, sundayFirst)).find((d) => d.startsWith(most))!)
+    if (most !== shownAnchor.slice(0, 7)) setAnchor(seen.flatMap((r) => weekDays(r.week, sundayFirst)).find((d) => d.startsWith(most))!)
     const firstSeen = rows.indexOf(seen[0])
     const lastSeen = rows.indexOf(seen[seen.length - 1])
     const above = firstSeen <= 1 && rows[0].box.top < line - 0.5
@@ -702,9 +858,9 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
     }
   }
 
-  /** ‹ or › under a card drag (YAZ-5604 item 13): in Month and Week the hold turns the page; Rolling scrolls at its edges instead. */
-  const stepTarget = (by: number) =>
-    drag === null || rolling
+  /** ‹ or › under a card drag (YAZ-5604 item 13): in Month and Week the hold turns the page; Rolling scrolls at its edges instead. Disabled arrows do not step (YAZ-6751). */
+  const stepTarget = (by: number, disabled: boolean) =>
+    drag === null || rolling || disabled
       ? {}
       : {
           onDragOver: () => stepHold.hold(by),
@@ -952,17 +1108,66 @@ export function CalendarView({ hover, def, view, records, settings, resolve, row
       onKeyDown={onUndoKey}
     >
       <div className="view-cal__nav">
-        {/* The title alone at the left, the controls at the right (YAZ-3746 13M): views.css gives the title the room between. */}
-        <h3 className="view-cal__month">{title}</h3>
+        {/* The title alone at the left, the controls at the right (YAZ-3746 13M): clickable title opens the Jump Picker (YAZ-6754). */}
+        <h3 className="view-cal__month">
+          <button
+            ref={titleRef}
+            type="button"
+            className="view-cal__month-btn"
+            aria-haspopup="dialog"
+            aria-expanded={jumpOpen}
+            title="Jump to month"
+            onClick={() => setJumpOpen((open) => !open)}
+          >
+            <span>{title}</span>
+            <svg className="view-cal__month-chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </h3>
+        {jumpOpen && (
+          <CalendarJumpPopover
+            anchor={titleRef.current}
+            currentMonth={shownAnchor.slice(0, 7)}
+            minDay={range.min ?? (rolling ? ends.first : null)}
+            maxDay={range.max ?? (rolling ? addDays(ends.last, 6) : null)}
+            populatedMonths={populatedMonths}
+            onPickMonth={(ym) => {
+              const lower = range.min ?? (rolling ? ends.first : null)
+              const upper = range.max ?? (rolling ? addDays(ends.last, 6) : null)
+              const target = clampDay(`${ym}-01`, lower, upper)
+              jumpTo(target, target)
+            }}
+            onClose={() => setJumpOpen(false)}
+          />
+        )}
         {/* A card held over ‹ or › turns the month or the week (YAZ-5604 item 13); a stretch does too (`startEdge`). */}
-        <button type="button" className="view-toolbar__btn" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} onClick={() => step(-1)} data-cal-step={-1} {...stepTarget(-1)}>
+        <button
+          type="button"
+          className="view-toolbar__btn"
+          aria-label={`Previous ${unit}`}
+          title={stepTooltip('prev', unit, !canBack, range.min, range.mode)}
+          disabled={!canBack}
+          onClick={() => step(-1)}
+          data-cal-step={-1}
+          {...stepTarget(-1, !canBack)}
+        >
           ‹
         </button>
-        <button type="button" className="view-toolbar__btn" aria-label={`Next ${unit}`} title={`Next ${unit}`} onClick={() => step(1)} data-cal-step={1} {...stepTarget(1)}>
+        <button
+          type="button"
+          className="view-toolbar__btn"
+          aria-label={`Next ${unit}`}
+          title={stepTooltip('next', unit, !canOn, range.max, range.mode)}
+          disabled={!canOn}
+          onClick={() => step(1)}
+          data-cal-step={1}
+          {...stepTarget(1, !canOn)}
+        >
           ›
         </button>
-        <button type="button" className="view-toolbar__btn view-cal__today" aria-label="Today" onClick={goToday}>
-          Today
+        <button type="button" className="view-toolbar__btn view-cal__today" aria-label={range.home.label} onClick={goHome}>
+          {range.home.label}
         </button>
         <div className="view-seg view-cal__scale" role="group" aria-label="Calendar scale">
           {CALENDAR_SCALES.map(([value, text]) => (

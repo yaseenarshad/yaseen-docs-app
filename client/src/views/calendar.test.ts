@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_FOLDER_PAGES, type IndexRecord, readColorStrength, writeColorStrength } from '@shared/types'
 import type { Row } from './engine'
 import { FileValue, fromYaml, render } from './expr'
-import { addDays, bucketByDay, calLineColor, calLineCss, calendarCardColorOf, calendarCardColorVars, calendarCardStyleOf, calendarDateKey, calendarStartColumn, calendarEndKey, daysBetween, layoutWeek, monthShadeColorOf, monthShadeCss, spanDays, spanLabel, spanOf, type Span, dateColumns, dayOf, hideWeekendsDefault, hidesWeekends, monthStart, monthWeeks, movedDate, timeFirst, timeOf, dayLabel, weekDays, weekendHomes, weekendOf, weekLabel, withoutWeekends } from './calendar'
+import { addDays, bucketByDay, calLineColor, calLineCss, calendarCardColorOf, calendarCardColorVars, calendarCardStyleOf, calendarDateKey, calendarRangeModeOf, calendarStartColumn, calendarEndKey, canStepPeriod, clampDay, daysBetween, layoutWeek, monthShadeColorOf, monthShadeCss, populatedMonthsOf, resolveCalendarRange, rollingEnds, spanDays, spanLabel, spanOf, stepTooltip, type Span, dateColumns, dayOf, hideWeekendsDefault, hidesWeekends, monthStart, monthWeeks, movedDate, timeFirst, timeOf, dayLabel, weekDays, weekendHomes, weekendOf, weekLabel, withoutWeekends } from './calendar'
 import type { ViewDef, ViewSet } from './viewSchema'
 
 const rec = (name: string, properties: Record<string, unknown>): IndexRecord => ({
@@ -450,6 +450,228 @@ describe('a colour with a strength (YAZ-4878, YAZ-4906)', () => {
       '--cal-card-fill-wash': '22%',
       '--cal-card-border-wash': '50%',
       '--cal-card-hover-wash': '78%',
+    })
+  })
+})
+
+describe('calendar Range, bounds, and Rolling ends (YAZ-6751 / YAZ-6753)', () => {
+  const TODAY = '2026-12-10'
+  const span = (name: string, start: string, end: string): Span => ({ row: row(name, {}), start, end })
+
+  it('calendarRangeModeOf defaults to open for absent or unknown values', () => {
+    expect(calendarRangeModeOf({})).toBe('open')
+    expect(calendarRangeModeOf({ calendarRange: 'open' })).toBe('open')
+    expect(calendarRangeModeOf({ calendarRange: 'cards' })).toBe('cards')
+    expect(calendarRangeModeOf({ calendarRange: 'custom' })).toBe('custom')
+    expect(calendarRangeModeOf({ calendarRange: 'bogus' as never })).toBe('open')
+  })
+
+  it('resolveCalendarRange: Open is unbounded and opens on Today', () => {
+    expect(resolveCalendarRange({}, ['2021-01-01', '2021-12-31'], [], TODAY)).toEqual({
+      mode: 'open',
+      min: null,
+      max: null,
+      home: { day: TODAY, label: 'Today' },
+    })
+  })
+
+  it('resolveCalendarRange: Card dates handles past archive, future-only, spanning today, multi-day spans, and empty', () => {
+    // Past archive: opens on Latest.
+    expect(resolveCalendarRange({ calendarRange: 'cards' }, ['2021-01-01', '2021-12-31'], [], TODAY)).toEqual({
+      mode: 'cards',
+      min: '2021-01-01',
+      max: '2021-12-31',
+      home: { day: '2021-12-31', label: 'Latest' },
+    })
+    // Future-only: opens on Earliest.
+    expect(resolveCalendarRange({ calendarRange: 'cards' }, ['2027-06-05', '2027-11-20'], [], TODAY)).toEqual({
+      mode: 'cards',
+      min: '2027-06-05',
+      max: '2027-11-20',
+      home: { day: '2027-06-05', label: 'Earliest' },
+    })
+    // Spanning today: opens on Today.
+    expect(resolveCalendarRange({ calendarRange: 'cards' }, ['2026-01-01', '2026-12-31'], [], TODAY)).toEqual({
+      mode: 'cards',
+      min: '2026-01-01',
+      max: '2026-12-31',
+      home: { day: TODAY, label: 'Today' },
+    })
+    // Multi-day span extends min and max beyond one-day cards.
+    expect(
+      resolveCalendarRange(
+        { calendarRange: 'cards' },
+        ['2021-02-10'],
+        [span('Trip', '2021-01-28', '2021-03-04')],
+        TODAY,
+      ),
+    ).toEqual({
+      mode: 'cards',
+      min: '2021-01-28',
+      max: '2021-03-04',
+      home: { day: '2021-03-04', label: 'Latest' },
+    })
+    // Empty: no bounds, opens on Today.
+    expect(resolveCalendarRange({ calendarRange: 'cards' }, [], [], TODAY)).toEqual({
+      mode: 'cards',
+      min: null,
+      max: null,
+      home: { day: TODAY, label: 'Today' },
+    })
+  })
+
+  it('resolveCalendarRange: Custom handles both bounds, From-only, To-only, both blank, and to < from', () => {
+    // Both bounds in past -> Latest.
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarFrom: '2022-01-01', calendarTo: '2022-12-31' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: '2022-01-01',
+      max: '2022-12-31',
+      home: { day: '2022-12-31', label: 'Latest' },
+    })
+    // From-only with today inside -> Today; From-only in future -> Earliest.
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarFrom: '2026-01-01' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: '2026-01-01',
+      max: null,
+      home: { day: TODAY, label: 'Today' },
+    })
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarFrom: '2027-01-01' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: '2027-01-01',
+      max: null,
+      home: { day: '2027-01-01', label: 'Earliest' },
+    })
+    // To-only in past -> Latest; To-only in future -> Today.
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarTo: '2025-12-31' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: null,
+      max: '2025-12-31',
+      home: { day: '2025-12-31', label: 'Latest' },
+    })
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarTo: '2027-12-31' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: null,
+      max: '2027-12-31',
+      home: { day: TODAY, label: 'Today' },
+    })
+    // Both blank -> unbounded Today.
+    expect(resolveCalendarRange({ calendarRange: 'custom' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: null,
+      max: null,
+      home: { day: TODAY, label: 'Today' },
+    })
+    // to < from clamps max to from.
+    expect(resolveCalendarRange({ calendarRange: 'custom', calendarFrom: '2024-06-15', calendarTo: '2024-01-01' }, [], [], TODAY)).toEqual({
+      mode: 'custom',
+      min: '2024-06-15',
+      max: '2024-06-15',
+      home: { day: '2024-06-15', label: 'Latest' },
+    })
+  })
+
+  it('clampDay clamps strictly to min and max when set', () => {
+    expect(clampDay('2020-05-01', '2021-01-01', '2021-12-31')).toBe('2021-01-01')
+    expect(clampDay('2026-12-10', '2021-01-01', '2021-12-31')).toBe('2021-12-31')
+    expect(clampDay('2021-06-15', '2021-01-01', '2021-12-31')).toBe('2021-06-15')
+    expect(clampDay('2020-05-01', null, '2021-12-31')).toBe('2020-05-01')
+    expect(clampDay('2026-12-10', '2021-01-01', null)).toBe('2026-12-10')
+    expect(clampDay('2026-12-10', null, null)).toBe('2026-12-10')
+  })
+
+  it('canStepPeriod respects month and week bounds for both Monday-first and Sunday-first', () => {
+    // Month
+    expect(canStepPeriod('month', '2021-01-15', '2021-01-01', '2021-12-31', -1)).toBe(false)
+    expect(canStepPeriod('month', '2021-01-15', '2021-01-01', '2021-12-31', 1)).toBe(true)
+    expect(canStepPeriod('month', '2021-12-01', '2021-01-01', '2021-12-31', 1)).toBe(false)
+    expect(canStepPeriod('month', '2021-12-01', '2021-01-01', '2021-12-31', -1)).toBe(true)
+    expect(canStepPeriod('month', '2022-05-15', '2022-05-02', '2022-05-31', -1)).toBe(false)
+    expect(canStepPeriod('month', '2022-05-15', '2022-05-02', '2022-05-31', 1)).toBe(false)
+    expect(canStepPeriod('month', '2026-01-01', '2026-01-01', null, -1)).toBe(false)
+    expect(canStepPeriod('month', '2026-01-01', '2026-01-01', null, 1)).toBe(true)
+    expect(canStepPeriod('month', '2026-12-10', null, null, -1)).toBe(true)
+    expect(canStepPeriod('month', '2026-12-10', null, null, 1)).toBe(true)
+
+    // Week: 2026-12-06 is Sunday, 2026-12-07 is Monday.
+    // Monday-first: Dec 6 is in week Nov 30..Dec 6; Dec 7 is in week Dec 7..Dec 13.
+    expect(canStepPeriod('week', '2026-12-07', '2026-12-06', '2026-12-10', -1, false)).toBe(true)
+    expect(canStepPeriod('week', '2026-12-07', '2026-12-06', '2026-12-10', 1, false)).toBe(false)
+    // Sunday-first: Dec 6 and Dec 10 are in the SAME week (Dec 6..Dec 12).
+    expect(canStepPeriod('week', '2026-12-07', '2026-12-06', '2026-12-10', -1, true)).toBe(false)
+    expect(canStepPeriod('week', '2026-12-07', '2026-12-06', '2026-12-10', 1, true)).toBe(false)
+  })
+
+  it('populatedMonthsOf collects single-day months and every month covered by multi-day spans', () => {
+    const months = populatedMonthsOf(['2022-05-10', '2022-05-20'], [span('Cross year', '2022-11-28', '2023-02-03')])
+    expect([...months].sort()).toEqual(['2022-05', '2022-11', '2022-12', '2023-01', '2023-02'])
+  })
+
+  it('stepTooltip formats enabled labels and bound tooltips for cards and custom modes', () => {
+    expect(stepTooltip('prev', 'month', false, '2021-01-01', 'cards')).toBe('Previous month')
+    expect(stepTooltip('next', 'week', false, '2021-12-31', 'cards')).toBe('Next week')
+    expect(stepTooltip('prev', 'week', true, null, 'open')).toBe('Previous week')
+    expect(stepTooltip('prev', 'month', true, '2021-01-01', 'cards')).toBe('Earliest page: Jan 1, 2021')
+    expect(stepTooltip('next', 'month', true, '2021-12-31', 'cards')).toBe('Latest page: Dec 31, 2021')
+    expect(stepTooltip('prev', 'month', true, '2022-01-01', 'custom')).toBe('Range starts Jan 1, 2022')
+    expect(stepTooltip('next', 'month', true, '2022-12-31', 'custom')).toBe('Range ends Dec 31, 2022')
+  })
+
+  it('rollingEnds handles open, cards, custom (both, from-only, to-only, to < from), future-only, and empty', () => {
+    // Open with cards: min(lo, today) .. max(hi, today) + 3 months.
+    expect(rollingEnds(['2026-12-03', '2026-12-15'], TODAY, true, { mode: 'open', min: null, max: null })).toEqual({
+      first: '2026-11-29',
+      last: '2027-03-14',
+    })
+    // Open with only past cards: reaches today + 3 months.
+    expect(rollingEnds(['2025-06-03'], TODAY, true, { mode: 'open', min: null, max: null })).toEqual({
+      first: '2025-06-01',
+      last: '2027-03-07',
+    })
+    // Open with future-only cards: starts at today, extends 3 months past latest card.
+    expect(rollingEnds(['2027-06-15'], TODAY, true, { mode: 'open', min: null, max: null })).toEqual({
+      first: '2026-12-06',
+      last: '2027-09-12',
+    })
+    // Open empty: +/- 12 months around today.
+    expect(rollingEnds([], TODAY, true, { mode: 'open', min: null, max: null })).toEqual({
+      first: '2025-12-07',
+      last: '2027-12-05',
+    })
+    // Card dates bounded: strict [min, max], never forcing today.
+    expect(rollingEnds(['2022-05-02', '2022-05-31'], TODAY, true, { mode: 'cards', min: '2022-05-02', max: '2022-05-31' })).toEqual({
+      first: '2022-05-01',
+      last: '2022-05-29',
+    })
+    // Card dates empty: falls back to +/- 12 months around today.
+    expect(rollingEnds([], TODAY, true, { mode: 'cards', min: null, max: null })).toEqual({
+      first: '2025-12-07',
+      last: '2027-12-05',
+    })
+    // Custom both bounds: strict [from, to].
+    expect(rollingEnds([], TODAY, true, { mode: 'custom', min: '2022-01-01', max: '2022-12-31' })).toEqual({
+      first: '2021-12-26',
+      last: '2022-12-25',
+    })
+    // Custom From-only: bounded backward, open forward.
+    expect(rollingEnds(['2026-12-15'], TODAY, true, { mode: 'custom', min: '2026-01-01', max: null })).toEqual({
+      first: '2025-12-28',
+      last: '2027-03-14',
+    })
+    // Custom From-only in far future beyond openTo: extends 3 months forward from From.
+    expect(rollingEnds([], TODAY, true, { mode: 'custom', min: '2028-06-01', max: null })).toEqual({
+      first: '2028-05-28',
+      last: '2028-08-27',
+    })
+    // Custom To-only in past with no cards: opens 12 months back from To.
+    expect(rollingEnds([], TODAY, true, { mode: 'custom', min: null, max: '2022-12-31' })).toEqual({
+      first: '2021-12-26',
+      last: '2022-12-25',
+    })
+    // Custom to < from (clamped via resolveCalendarRange): single week.
+    const reversed = resolveCalendarRange({ calendarRange: 'custom', calendarFrom: '2024-06-15', calendarTo: '2024-01-01' }, [], [], TODAY)
+    expect(rollingEnds([], TODAY, true, reversed)).toEqual({
+      first: '2024-06-09',
+      last: '2024-06-09',
     })
   })
 })

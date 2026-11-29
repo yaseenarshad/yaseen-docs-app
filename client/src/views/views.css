@@ -129,11 +129,16 @@
   border-radius: 4px;
 }
 
-.view-toolbar__btn:hover,
+.view-toolbar__btn:hover:not(:disabled),
 .view-toolbar__btn[aria-expanded='true'],
 .view-toolbar__btn--on {
   color: var(--fg);
   background: var(--bg-side);
+}
+
+.view-toolbar__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .view-toolbar__new {
@@ -505,6 +510,7 @@
 .view-settings .view-settings-row { justify-content: flex-start; min-width: 0; font-size: 12px; }
 .view-settings .view-settings-row > span:first-child { flex: 1 1 auto; }
 .view-settings .view-settings-row > .view-select { max-width: 150px; min-width: 0; }
+.view-settings .view-settings-row > input[type='date'] { flex: 0 1 150px; max-width: 150px; min-width: 0; }
 .view-settings .view-settings-row > input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
 .view-settings .view-settings-row__text { width: 56px; }
 .view-settings .view-seg__opt { padding: 2px 7px; }

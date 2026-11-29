@@ -1444,8 +1444,8 @@ describe('calendar Rolling scale (YAZ-5588; round 3: it scrolls with the page)',
     page.remove()
   })
   /**
-   * Rolling has ends (YAZ-5609): 3 months before the first dated card and after the last. Two far cards put them at
-   * 23 Feb 2025 and 27 Feb 2028, far from this week, so the loads at each end show here; the ends' own tests are below.
+   * Open Rolling has ends (YAZ-5609, updated in YAZ-6751): from `min(earliest, today)` to `max(latest, today) + 3 months`.
+   * Two far cards put them at 1 Jun 2025 and 27 Feb 2028, far from this week, so the loads at each end show here.
    */
   const FAR = [...RECORDS, rec('Far past', { due: '2025-06-01' }), rec('Far future', { due: '2027-12-01' })]
   const open = (text = ROLLING, records: IndexRecord[] = FAR) => mount(text, { records }, page)
@@ -1542,7 +1542,7 @@ describe('calendar Rolling scale (YAZ-5588; round 3: it scrolls with the page)',
     const { el } = open()
     for (let i = 0; i < 40; i++) scrollTo(150)
     expect(weeksIn(el)).toHaveLength(14)
-    expect(weeksIn(el)[0]).toBe('2025-02-23')
+    expect(weeksIn(el)[0]).toBe('2025-06-01')
     expect(el.querySelectorAll('.view-cal__day')).toHaveLength(98)
     for (let i = 0; i < 60; i++) toBottom(el)
     expect(weeksIn(el)).toHaveLength(14)
@@ -1561,15 +1561,15 @@ describe('calendar Rolling scale (YAZ-5588; round 3: it scrolls with the page)',
   })
 
   describe('YAZ-5609: Rolling has ends, and the view toolbar stays in view', () => {
-    it('it loads from 3 months before the first dated card to 3 months after the last, and no further either way', () => {
-      // The cards are on 3 to 15 Dec 2026: from 3 Sep (its week, 30 Aug) to 15 Mar 2027 (its week, 14 Mar).
+    it('Open mode loads from min(first card, today) to max(last card, today) + 3 months, and no further either way', () => {
+      // The cards are on 3 to 15 Dec 2026: from 3 Dec (its week, 29 Nov) to 15 Mar 2027 (its week, 14 Mar).
       const { el } = open(ROLLING, RECORDS)
       for (let i = 0; i < 20; i++) scrollTo(150)
-      expect(weeksIn(el)[0]).toBe('2026-08-30')
+      expect(weeksIn(el)[0]).toBe('2026-11-29')
       // At the first week nothing more loads: the page scrolls on to the title and the tabs above.
       const at = page.scrollTop
       scrollTo(150)
-      expect(weeksIn(el)[0]).toBe('2026-08-30')
+      expect(weeksIn(el)[0]).toBe('2026-11-29')
       expect(page.scrollTop).toBe(150)
       expect(at).toBeGreaterThan(0)
       for (let i = 0; i < 20; i++) toBottom(el)
@@ -1588,19 +1588,18 @@ describe('calendar Rolling scale (YAZ-5588; round 3: it scrolls with the page)',
       expect(weeksIn(el).at(-1)).toBe('2027-12-05')
     })
 
-    it('today is always in: cards only long ago still reach this week; Today and ‹ › never go past an end', () => {
-      // 3 months before 3 Jun 2025 is Mon 3 Mar (its week, 2 Mar); 3 months after is long before today.
+    it('Open mode keeps today in span (+ 3 months forward): cards only long ago still reach today + 3 months, and ‹ › stop at ends', () => {
+      // Card on 3 Jun 2025 (its week, 1 Jun 2025); today is 10 Dec 2026 (+ 3 months = 10 Mar 2027, week 7 Mar 2027).
       const { el } = open(ROLLING, [rec('Old', { due: '2025-06-03' })])
       for (let i = 0; i < 40; i++) toBottom(el)
-      expect(weeksIn(el).at(-1)).toBe('2026-12-06')
+      expect(weeksIn(el).at(-1)).toBe('2027-03-07')
       click(q(el, '[aria-label="Today"]'))
       expect(weeksIn(el)).toContain('2026-12-06')
-      click(q(el, '[aria-label="Next week"]'))
-      click(q(el, '[aria-label="Next week"]'))
-      expect(weeksIn(el).at(-1)).toBe('2026-12-06')
-      expect(title(el)).toBe('December 2026')
+      for (let i = 0; i < 20; i++) click(q(el, '[aria-label="Next week"]'))
+      expect(weeksIn(el).at(-1)).toBe('2027-03-07')
+      expect(q<HTMLButtonElement>(el, '[aria-label="Next week"]').disabled).toBe(true)
       for (let i = 0; i < 30; i++) scrollTo(150)
-      expect(weeksIn(el)[0]).toBe('2025-03-02')
+      expect(weeksIn(el)[0]).toBe('2025-06-01')
     })
 
     it('Month and Week open at the month in view, never a far-off one', () => {
@@ -2128,5 +2127,473 @@ describe('tell months apart (YAZ-5608): Shade every other month, and a line Betw
     expect(yaml()).not.toContain('calendarCardColor')
     expect(cal().dataset.cardStyle).toBe('accent')
     expect(cal().style.getPropertyValue('--cal-card-accent')).toBe('')
+  })
+})
+
+describe('calendar Range, bounds, state keying, and Rolling perf (YAZ-6751 / YAZ-6753)', () => {
+  const openView = (el: ParentNode) => {
+    click(q(el, '.view-toolbar [aria-label="Columns and view"]'))
+    click(q(el, '.view-popover--properties .view-menu__tab[data-tab="view"]'))
+  }
+  const seg = (el: ParentNode, label: string) => [...el.querySelectorAll<HTMLButtonElement>(`.view-popover--properties [role="group"][aria-label="${label}"] button`)]
+  const setInput = (input: HTMLInputElement, value: string) => {
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!
+    act(() => {
+      desc.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    draw()
+  }
+  const title = (el: ParentNode) => q(el, '.view-cal__month').textContent
+  const weeksIn = (el: ParentNode) => [...el.querySelectorAll<HTMLElement>('[data-week]')].map((r) => r.dataset.week)
+  const prevBtn = (el: ParentNode) => q<HTMLButtonElement>(el, '.view-cal__nav [data-cal-step="-1"]')
+  const nextBtn = (el: ParentNode) => q<HTMLButtonElement>(el, '.view-cal__nav [data-cal-step="1"]')
+  const homeBtn = (el: ParentNode) => q<HTMLButtonElement>(el, '.view-cal__today')
+
+  const ARCHIVE_2021: IndexRecord[] = [
+    rec('New Year 2021', { due: '2021-01-01' }),
+    rec('Mid 2021', { due: '2021-06-15' }),
+    rec('Year End 2021', { due: '2021-12-31' }),
+  ]
+  const MAY_2022: IndexRecord[] = [
+    rec('May Start', { due: '2022-05-02' }),
+    rec('May End', { due: '2022-05-31' }),
+  ]
+
+  it('View Settings > Dates shows Range (Open / Card dates / Custom) and writes/deletes YAML keys cleanly', () => {
+    const { el, yaml } = mount(CALENDAR)
+    openView(el)
+    const buttons = seg(el, 'Range')
+    expect(buttons.map((b) => b.textContent)).toEqual(['Open', 'Card dates', 'Custom'])
+    expect(buttons[0].getAttribute('aria-pressed')).toBe('true')
+    expect(el.querySelector('.view-popover--properties input[aria-label="From"]')).toBeNull()
+    expect(yaml()).not.toContain('calendarRange')
+
+    click(buttons[1]) // Card dates
+    expect(yaml()).toContain('calendarRange: cards')
+    expect(yaml()).not.toContain('calendarFrom')
+    expect(yaml()).not.toContain('calendarTo')
+
+    click(seg(el, 'Range')[2]) // Custom
+    expect(yaml()).toContain('calendarRange: custom')
+    const fromInput = q<HTMLInputElement>(el, '.view-popover--properties input[aria-label="From"]')
+    const toInput = q<HTMLInputElement>(el, '.view-popover--properties input[aria-label="To"]')
+    setInput(fromInput, '2022-01-01')
+    expect(yaml()).toContain('calendarFrom: 2022-01-01')
+    expect(yaml()).not.toContain('calendarTo')
+    setInput(toInput, '2022-12-31')
+    expect(yaml()).toContain('calendarTo: 2022-12-31')
+    // Clearing From keeps half-open To.
+    setInput(q<HTMLInputElement>(el, '.view-popover--properties input[aria-label="From"]'), '')
+    expect(yaml()).not.toContain('calendarFrom')
+    expect(yaml()).toContain('calendarTo: 2022-12-31')
+
+    // Switching back to Card dates deletes From/To; switching to Open deletes all three keys.
+    setInput(q<HTMLInputElement>(el, '.view-popover--properties input[aria-label="From"]'), '2022-01-01')
+    click(seg(el, 'Range')[1])
+    expect(yaml()).toContain('calendarRange: cards')
+    expect(yaml()).not.toContain('calendarFrom')
+    expect(yaml()).not.toContain('calendarTo')
+
+    click(seg(el, 'Range')[2])
+    setInput(q<HTMLInputElement>(el, '.view-popover--properties input[aria-label="From"]'), '2022-01-01')
+    click(seg(el, 'Range')[0]) // Open
+    expect(yaml()).not.toContain('calendarRange')
+    expect(yaml()).not.toContain('calendarFrom')
+    expect(yaml()).not.toContain('calendarTo')
+  })
+
+  it('Card dates archive (2021) opens on Dec 2021 with Latest button, disabled › + tooltip, stops ‹ at Jan 2021, and Latest jumps back', () => {
+    const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: ARCHIVE_2021 })
+    expect(title(el)).toBe('December 2021')
+    expect(homeBtn(el).textContent).toBe('Latest')
+    expect(homeBtn(el).getAttribute('aria-label')).toBe('Latest')
+    expect(nextBtn(el).disabled).toBe(true)
+    expect(nextBtn(el).title).toBe('Latest page: Dec 31, 2021')
+    expect(prevBtn(el).disabled).toBe(false)
+    expect(prevBtn(el).title).toBe('Previous month')
+
+    // Step all the way back to January 2021.
+    for (let i = 0; i < 11; i++) click(prevBtn(el))
+    expect(title(el)).toBe('January 2021')
+    expect(prevBtn(el).disabled).toBe(true)
+    expect(prevBtn(el).title).toBe('Earliest page: Jan 1, 2021')
+    expect(nextBtn(el).disabled).toBe(false)
+
+    // Clicking disabled ‹ does not move before Jan 2021.
+    click(prevBtn(el))
+    expect(title(el)).toBe('January 2021')
+
+    // Clicking Latest jumps back to Dec 2021.
+    click(homeBtn(el))
+    expect(title(el)).toBe('December 2021')
+    expect(nextBtn(el).disabled).toBe(true)
+  })
+
+  it('Single-month Card dates archive (May 2022) disables both arrows, renders 5 weeks in Rolling, and expands dynamically on new card', () => {
+    let records = MAY_2022
+    const host = testFolderHost()
+    let parsed = parseViews(`${CALENDAR}    calendarRange: cards\n`)
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const renderWith = () =>
+      act(() =>
+        root?.render(
+          <ViewsPane
+            parsed={parsed}
+            onChange={(next) => {
+              parsed = next
+            }}
+            root="/vault"
+            folderPath="/vault/Tasks"
+            records={records}
+            folder={host}
+            onOpenFile={vi.fn()}
+          />,
+        ),
+      )
+    draw = renderWith
+    renderWith()
+
+    expect(title(container)).toBe('May 2022')
+    expect(prevBtn(container).disabled).toBe(true)
+    expect(prevBtn(container).title).toBe('Earliest page: May 2, 2022')
+    expect(nextBtn(container).disabled).toBe(true)
+    expect(nextBtn(container).title).toBe('Latest page: May 31, 2022')
+
+    // Switch to Rolling: renders only the 5 weeks of May 2022.
+    click(q(container, '[aria-label="Calendar scale"] [data-scale="rolling"]'))
+    expect(weeksIn(container)).toEqual(['2022-05-01', '2022-05-08', '2022-05-15', '2022-05-22', '2022-05-29'])
+
+    // Switch back to Month and dynamically add an April 2022 card -> ‹ unlocks immediately while staying on May 2022.
+    click(q(container, '[aria-label="Calendar scale"] [data-scale="month"]'))
+    records = [...MAY_2022, rec('Apr Card', { due: '2022-04-15' })]
+    renderWith()
+    expect(title(container)).toBe('May 2022')
+    expect(prevBtn(container).disabled).toBe(false)
+    expect(nextBtn(container).disabled).toBe(true)
+    click(prevBtn(container))
+    expect(title(container)).toBe('April 2022')
+    expect(prevBtn(container).disabled).toBe(true)
+  })
+
+  it('Multi-day span extends Card dates max to End date and bar-resize preview does not shift bounds mid-drag', () => {
+    const records = [rec('Span', { due: '2022-01-28', end: '2022-02-03' })]
+    const { el } = mount(`${CALENDAR}    endDateProperty: note.end\n    calendarRange: cards\n`, { records })
+    // End date is Feb 3, 2022 -> opens Feb 2022 (Latest), Jan 2022 reachable via ‹, Mar 2022 blocked via ›.
+    expect(title(el)).toBe('February 2022')
+    expect(nextBtn(el).disabled).toBe(true)
+    expect(nextBtn(el).title).toBe('Latest page: Feb 3, 2022')
+    expect(prevBtn(el).disabled).toBe(false)
+
+    // Dragging the bar's end edge onto a trailing March cell in the Feb grid does not unlock › mid-drag.
+    const at = vi.spyOn(document, 'elementFromPoint').mockReturnValue(day(el, '2022-03-02'))
+    act(() => void q(cardOf(el, 'Span'), '.view-cal__edge--end').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+    draw()
+    act(() => void window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 1, clientY: 1 })))
+    draw()
+    expect(nextBtn(el).disabled).toBe(true)
+    expect(nextBtn(el).title).toBe('Latest page: Feb 3, 2022')
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    draw()
+    at.mockRestore()
+  })
+
+  it('Custom range: full-year bounds allow empty months with Range starts/ends tooltips; half-open From keeps forward open', () => {
+    const fullYear = `${CALENDAR}    calendarRange: custom\n    calendarFrom: 2022-01-01\n    calendarTo: 2022-12-31\n`
+    const { el } = mount(fullYear, { records: MAY_2022 })
+    expect(title(el)).toBe('December 2022')
+    expect(homeBtn(el).textContent).toBe('Latest')
+    expect(nextBtn(el).disabled).toBe(true)
+    expect(nextBtn(el).title).toBe('Range ends Dec 31, 2022')
+    for (let i = 0; i < 11; i++) click(prevBtn(el))
+    expect(title(el)).toBe('January 2022')
+    expect(prevBtn(el).disabled).toBe(true)
+    expect(prevBtn(el).title).toBe('Range starts Jan 1, 2022')
+
+    act(() => root?.unmount())
+    container?.remove()
+
+    const halfOpen = `${CALENDAR}    calendarRange: custom\n    calendarFrom: 2026-11-01\n`
+    const openFwd = mount(halfOpen, { records: RECORDS })
+    expect(title(openFwd.el)).toBe('December 2026')
+    expect(homeBtn(openFwd.el).textContent).toBe('Today')
+    expect(nextBtn(openFwd.el).disabled).toBe(false)
+    click(nextBtn(openFwd.el))
+    expect(title(openFwd.el)).toBe('January 2027')
+    click(prevBtn(openFwd.el))
+    click(prevBtn(openFwd.el))
+    expect(title(openFwd.el)).toBe('November 2026')
+    expect(prevBtn(openFwd.el).disabled).toBe(true)
+    expect(prevBtn(openFwd.el).title).toBe('Range starts Nov 1, 2026')
+  })
+
+  it('Future-only calendar opens on earliest date with Earliest button and disabled ‹', () => {
+    const future = [rec('Launch', { due: '2027-06-15' }), rec('Followup', { due: '2027-09-01' })]
+    const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: future })
+    expect(title(el)).toBe('June 2027')
+    expect(homeBtn(el).textContent).toBe('Earliest')
+    expect(homeBtn(el).getAttribute('aria-label')).toBe('Earliest')
+    expect(prevBtn(el).disabled).toBe(true)
+    expect(prevBtn(el).title).toBe('Earliest page: Jun 15, 2027')
+    expect(nextBtn(el).disabled).toBe(false)
+    click(nextBtn(el))
+    expect(title(el)).toBe('July 2027')
+    click(homeBtn(el))
+    expect(title(el)).toBe('June 2027')
+  })
+
+  it('Empty search mid-session in Card dates archive holds current visible 2021 month instead of jumping to today (Month and Rolling)', () => {
+    const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: ARCHIVE_2021 })
+    expect(title(el)).toBe('December 2021')
+    click(q(el, '.view-toolbar__search [aria-label="Search"]'))
+    const searchInput = q<HTMLInputElement>(el, '.view-toolbar__search-input')
+    setInput(searchInput, 'zzzz-no-match')
+    expect(title(el)).toBe('December 2021')
+    setInput(searchInput, '')
+    expect(title(el)).toBe('December 2021')
+
+    // Same hold in Rolling scale.
+    act(() => root?.unmount())
+    container?.remove()
+    const rollMount = mount(`${CALENDAR}    calendarScale: rolling\n    calendarRange: cards\n`, { records: ARCHIVE_2021 })
+    expect(title(rollMount.el)).toBe('December 2021')
+    click(q(rollMount.el, '.view-toolbar__search [aria-label="Search"]'))
+    setInput(q<HTMLInputElement>(rollMount.el, '.view-toolbar__search-input'), 'zzzz-no-match')
+    expect(title(rollMount.el)).toBe('December 2021')
+    expect(weeksIn(rollMount.el).some((w) => w?.startsWith('2021-'))).toBe(true)
+  })
+
+  it('Cold async load snaps Month, Week, and Rolling to Latest when rows arrive after mount (while user has not moved)', () => {
+    const page = document.createElement('div')
+    page.style.overflowY = 'auto'
+    document.body.appendChild(page)
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 700, width: 700, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const st = page.scrollTop
+      if (this === page) return box(0, 600)
+      if (this.classList.contains('view-cal__nav')) return box(Math.max(100 - st, 0), 36)
+      const g = this.closest<HTMLElement>('.view-cal__grid')
+      if (g === null) return box(0, 0)
+      const rows = [...g.querySelectorAll('[data-week]')]
+      if (this === g) return box(144 - st, 30 + rows.length * 100)
+      if (this.dataset.week !== undefined) return box(174 + rows.indexOf(this) * 100 - st, 100)
+      if (this.classList.contains('view-cal__week')) return box(Math.max(144 - st, 36), 30)
+      return box(0, 0)
+    })
+    try {
+      for (const scale of ['month', 'week', 'rolling'] as const) {
+        page.scrollTop = 0
+        let records: IndexRecord[] = []
+        const host = testFolderHost({ settings: { columns: { due: { kind: 'date' } }, views: [], problems: [] } })
+        const parsed = parseViews(`${CALENDAR}    calendarScale: ${scale}\n    calendarRange: cards\n`)
+        container = document.createElement('div')
+        page.appendChild(container)
+        root = createRoot(container)
+        const renderNow = () =>
+          act(() =>
+            root?.render(
+              <ViewsPane parsed={parsed} onChange={vi.fn()} root="/vault" folderPath="/vault/Tasks" records={records} folder={host} onOpenFile={vi.fn()} />,
+            ),
+          )
+        renderNow()
+        // Before rows arrive: defaults to today (Dec 2026).
+        expect(title(container)).toContain('2026')
+        // Rows arrive asynchronously -> snaps cleanly to Dec 2021.
+        records = ARCHIVE_2021
+        renderNow()
+        if (scale === 'week') {
+          expect(container.querySelector('[data-day="2021-12-31"]')).not.toBeNull()
+        } else {
+          expect(title(container)).toBe('December 2021')
+        }
+        if (scale === 'rolling') {
+          // Multi-month archive in Rolling pins the first week of Dec 2021 (`2021-11-28`) under the sticky header!
+          const decFirstWeek = q<HTMLElement>(container, '[data-week="2021-11-28"]')
+          expect(decFirstWeek.getBoundingClientRect().top).toBe(66)
+        }
+        act(() => root?.unmount())
+        root = null
+        container.remove()
+        container = null
+      }
+    } finally {
+      rectSpy.mockRestore()
+      page.remove()
+    }
+  })
+
+  it('Switching Range in View Settings from Open to Card dates snaps cleanly into the new range', () => {
+    const { el } = mount(CALENDAR, { records: ARCHIVE_2021 })
+    expect(title(el)).toBe('December 2026')
+    openView(el)
+    click(seg(el, 'Range')[1]) // Card dates
+    expect(title(el)).toBe('December 2021')
+    expect(homeBtn(el).textContent).toBe('Latest')
+    expect(nextBtn(el).disabled).toBe(true)
+  })
+
+  it('Tab keying in ViewsPane isolates CalendarView anchor and scale state across calendar tabs', () => {
+    const twoCalendars = `views:
+  - type: calendar
+    name: Archive 2021
+    calendarRange: cards
+  - type: calendar
+    name: Active
+`
+    const { el } = mount(twoCalendars, { records: ARCHIVE_2021 })
+    expect(title(el)).toBe('December 2021')
+    click(prevBtn(el))
+    expect(title(el)).toBe('November 2021')
+
+    // Switch to Active (Open) calendar tab -> starts fresh on December 2026 (Today), no leaked 2021 state.
+    click(byText(el, '.view-tab__btn', 'Active'))
+    expect(title(el)).toBe('December 2026')
+    expect(homeBtn(el).textContent).toBe('Today')
+
+    // Switch back to Archive 2021 -> mounts fresh on December 2021 (Latest).
+    click(byText(el, '.view-tab__btn', 'Archive 2021'))
+    expect(title(el)).toBe('December 2021')
+    expect(homeBtn(el).textContent).toBe('Latest')
+  })
+
+  it('Rolling windowOrder runs in O(populatedWeeks) with a far 1999 outlier card and preserves chronological order', () => {
+    const outlierRecords = [
+      rec('Typo 1999', { due: '1999-01-01' }),
+      rec('Current', { due: '2026-12-10' }),
+      rec('No date item', {}),
+    ]
+    const t0 = performance.now()
+    const { el } = mount(`${CALENDAR}    calendarScale: rolling\n`, { records: outlierRecords })
+    const elapsed = performance.now() - t0
+    // Walking ~1,458 empty weeks would take tens/hundreds of ms; O(populatedWeeks) walks only 2 weeks.
+    expect(elapsed).toBeLessThan(500)
+    expect(title(el)).toBe('December 2026')
+    expect(titlesIn(q(el, '.view-cal__grid'))).toContain('Current')
+    expect(titlesIn(q(el, '.view-cal__tray'))).toEqual(['No date item'])
+  })
+
+  it('views.css guards .view-toolbar__btn:hover with :not(:disabled) and dims disabled buttons', () => {
+    expect(viewsCss).toContain('.view-toolbar__btn:hover:not(:disabled)')
+    expect(viewsCss).toMatch(/\.view-toolbar__btn:disabled\s*\{[^}]*opacity:\s*0\.35;[^}]*cursor:\s*default;/)
+  })
+
+  it('Jump Picker (YAZ-6754): opens from calendar title, marks populated months, jumps across Month, Week, and Rolling, and respects bounds', () => {
+    const sparse2021 = [
+      rec('Jan Kickoff', { due: '2021-01-05' }),
+      rec('Dec Wrap', { due: '2021-12-28' }),
+    ]
+    const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: sparse2021 })
+    expect(title(el)).toBe('December 2021')
+
+    // Click title button to open Jump Picker popover.
+    click(q(el, '.view-cal__month-btn'))
+    const pop = q(el, '.view-cal__jump')
+    expect(q<HTMLButtonElement>(pop, '[aria-label="Previous year"]').disabled).toBe(true)
+    expect(q<HTMLButtonElement>(pop, '[aria-label="Next year"]').disabled).toBe(true)
+    expect(q(pop, '[data-jump-month="2021-01"]').getAttribute('data-populated')).toBe('true')
+    expect(q(pop, '[data-jump-month="2021-12"]').getAttribute('data-populated')).toBe('true')
+    expect(q(pop, '[data-jump-month="2021-08"]').getAttribute('data-populated')).toBeNull()
+    expect(q<HTMLButtonElement>(pop, '[data-jump-month="2021-08"]').disabled).toBe(false)
+
+    // Jump to empty month (August 2021) — empty months stay clickable and popover closes.
+    click(q(pop, '[data-jump-month="2021-08"]'))
+    expect(el.querySelector('.view-cal__jump')).toBeNull()
+    expect(title(el)).toBe('August 2021')
+
+    // Switch to Week and jump to January 2021.
+    click(q(el, '[data-scale="week"]'))
+    click(q(el, '.view-cal__month-btn'))
+    click(q(el, '[data-jump-month="2021-01"]'))
+    expect(el.querySelector('[data-day="2021-01-05"]')).not.toBeNull()
+
+    // Switch to Rolling and jump back to December 2021.
+    click(q(el, '[data-scale="rolling"]'))
+    click(q(el, '.view-cal__month-btn'))
+    click(q(el, '[data-jump-month="2021-12"]'))
+    expect(title(el)).toBe('December 2021')
+
+    // Open mode lets the Jump Picker step into future years freely.
+    act(() => root?.unmount())
+    container?.remove()
+    const openCal = mount(CALENDAR, { records: RECORDS })
+    click(q(openCal.el, '.view-cal__month-btn'))
+    const openPop = q(openCal.el, '.view-cal__jump')
+    expect(q<HTMLButtonElement>(openPop, '[aria-label="Next year"]').disabled).toBe(false)
+    click(q(openPop, '[aria-label="Next year"]'))
+    click(q(openPop, '[data-jump-month="2027-03"]'))
+    expect(title(openCal.el)).toBe('March 2027')
+  })
+
+  it('YAZ-6767: switching from Month to Rolling on a 2021 Card dates archive pins December 2021 under the sticky header', () => {
+    const page = document.createElement('div')
+    page.style.overflowY = 'auto'
+    document.body.appendChild(page)
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 700, width: 700, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const st = page.scrollTop
+      if (this === page) return box(0, 600)
+      if (this.classList.contains('view-cal__nav')) return box(Math.max(100 - st, 0), 36)
+      const g = this.closest<HTMLElement>('.view-cal__grid')
+      if (g === null) return box(0, 0)
+      const rows = [...g.querySelectorAll('[data-week]')]
+      if (this === g) return box(144 - st, 30 + rows.length * 100)
+      if (this.dataset.week !== undefined) return box(174 + rows.indexOf(this) * 100 - st, 100)
+      if (this.classList.contains('view-cal__week')) return box(Math.max(144 - st, 36), 30)
+      return box(0, 0)
+    })
+    try {
+      const { el } = mount(`${CALENDAR}    calendarRange: cards\n`, { records: ARCHIVE_2021 }, page)
+      expect(title(el)).toBe('December 2021')
+      click(q(el, '[data-scale="rolling"]'))
+      expect(title(el)).toBe('December 2021')
+      const decFirstWeek = q<HTMLElement>(el, '[data-week="2021-11-28"]')
+      expect(decFirstWeek.getBoundingClientRect().top).toBe(66)
+    } finally {
+      rectSpy.mockRestore()
+      page.remove()
+    }
+  })
+
+  it('YAZ-6768: 2-3 month Card dates archive in Rolling (<= 13 weeks) pins Latest month under the sticky header', () => {
+    const q4Archive = [rec('Oct', { due: '2021-10-05' }), rec('Nov', { due: '2021-11-12' }), rec('Dec', { due: '2021-12-28' })]
+    const page = document.createElement('div')
+    page.style.overflowY = 'auto'
+    document.body.appendChild(page)
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 700, width: 700, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const st = page.scrollTop
+      if (this === page) return box(0, 600)
+      if (this.classList.contains('view-cal__nav')) return box(Math.max(100 - st, 0), 36)
+      const g = this.closest<HTMLElement>('.view-cal__grid')
+      if (g === null) return box(0, 0)
+      const rows = [...g.querySelectorAll('[data-week]')]
+      if (this === g) return box(144 - st, 30 + rows.length * 100)
+      if (this.dataset.week !== undefined) return box(174 + rows.indexOf(this) * 100 - st, 100)
+      if (this.classList.contains('view-cal__week')) return box(Math.max(144 - st, 36), 30)
+      return box(0, 0)
+    })
+    try {
+      const { el } = mount(`${CALENDAR}    calendarScale: rolling\n    calendarRange: cards\n`, { records: q4Archive }, page)
+      expect(title(el)).toBe('December 2021')
+      const decFirstWeek = q<HTMLElement>(el, '[data-week="2021-11-28"]')
+      expect(decFirstWeek.getBoundingClientRect().top).toBe(66)
+    } finally {
+      rectSpy.mockRestore()
+      page.remove()
+    }
+  })
+
+  it('YAZ-6769: Jump Picker in Open Rolling clamps selectable months to Rolling ends so title never diverges from grid', () => {
+    const { el } = mount(`${CALENDAR}    calendarScale: rolling\n`, { records: RECORDS })
+    click(q(el, '.view-cal__month-btn'))
+    const pop = q(el, '.view-cal__jump')
+    // RECORDS ends Dec 15, 2026 -> Open Rolling ends 3 months forward (March 2027), so 2027-06 must be disabled.
+    click(q(pop, '[aria-label="Next year"]'))
+    expect(q<HTMLButtonElement>(pop, '[data-jump-month="2027-03"]').disabled).toBe(false)
+    expect(q<HTMLButtonElement>(pop, '[data-jump-month="2027-06"]').disabled).toBe(true)
+    expect(q<HTMLButtonElement>(pop, '[aria-label="Next year"]').disabled).toBe(true)
   })
 })

@@ -5,7 +5,8 @@ import { closeAll } from '../explore/sheets'
 import { forgetSearch } from '../search/searchState'
 import type { Harness } from '../screens/testing'
 import { forgetFolderTabs } from './FolderBody'
-import { openFolder } from './folderTesting'
+import { openFolder, waitFor } from './folderTesting'
+import { HOLD_MS } from '../search/holdFolder'
 import { calendarFiles } from '../dev/folderVault'
 
 /**
@@ -235,5 +236,293 @@ describe('the calendar header and modes (YAZ-5597)', () => {
     await press(h, 'Month')
     expect(title(h)).toBe('September 2026')
     expect(days(h)).toEqual(['Sun, Sep 6: Winter fair'])
+  })
+})
+
+/**
+ * YAZ-6755: contextual calendar range (`Open`, `Card dates`, `Custom` both & half-open), future-only (`Earliest`),
+ * folder/view keying, and the touch-friendly Month/Year Jump Picker.
+ */
+describe('contextual calendar range, keying, and Jump Picker (YAZ-6755)', () => {
+  beforeEach(() => vi.setSystemTime(new Date(2026, 10, 15, 9)))
+
+  const md = (props: string, body: string) => `---\n${props}---\n\n${body}\n`
+  const navBtn = (x: Harness, label: string) => x.host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
+  const titleBtn = (x: Harness) => x.host.querySelector<HTMLButtonElement>('.folder-cal__title-btn')!
+  const picker = (x: Harness) => x.host.querySelector<HTMLElement>('.folder-cal__picker')
+  const pickerMonth = (x: Harness, ym: string) => x.host.querySelector<HTMLButtonElement>(`.folder-cal__picker-month[data-month="${ym}"]`)!
+  const clickEl = async (x: Harness, el: HTMLElement) => {
+    await act(async () => el.click())
+    await x.settle()
+  }
+
+  const makeCalendarFolder = (
+    folder: string,
+    viewYaml: string,
+    entries: readonly { title: string; start: string; end?: string }[],
+  ): Record<string, string> => {
+    const files: Record<string, string> = {
+      [`${folder}/.folder.md`]: md(
+        `title: ${folder}\nfolder_settings:\n  columns:\n    Start:\n      kind: date\n      format: { style: medium }\n    End:\n      kind: date\n      format: { style: medium }\n  views:\n${viewYaml}`,
+        `# ${folder}`,
+      ),
+    }
+    for (const e of entries) {
+      files[`${folder}/${e.title}.md`] = md(
+        `title: ${e.title}\nStart: ${e.start}\n${e.end ? `End: ${e.end}\n` : ''}`,
+        `${e.title}.`,
+      )
+    }
+    return files
+  }
+
+  it('Card dates (past archive): opens on Latest, disables arrows with bound tooltips across Month, Week, and Rolling', async () => {
+    const files = {
+      ...calendarFiles('2026-11-15'),
+      ...makeCalendarFolder(
+        'Archive2021',
+        '    - type: calendar\n      name: Calendar\n      dateProperty: note.Start\n      endDateProperty: note.End\n      calendarRange: cards\n',
+        [
+          { title: 'Kickoff', start: '2021-01-10' },
+          { title: 'Summer retreat', start: '2021-06-15' },
+          { title: 'Year end', start: '2021-11-28', end: '2021-12-03' },
+        ],
+      ),
+    }
+    h = await openFolder('Archive2021', files)
+    // Multi-day End date extends max to Dec 3, 2021, so Dec 2021 opens with Latest.
+    expect(title(h)).toBe('December 2021')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Latest')
+    expect(navBtn(h, 'Next month').disabled).toBe(true)
+    expect(navBtn(h, 'Next month').title).toBe('Latest page: Dec 3, 2021')
+    expect(navBtn(h, 'Previous month').disabled).toBe(false)
+    expect(navBtn(h, 'Previous month').title).toBe('Previous month')
+
+    // Jump to January 2021 via stepping or Jump Picker and verify earliest bound tooltip.
+    await clickEl(h, titleBtn(h))
+    await clickEl(h, pickerMonth(h, '2021-01'))
+    expect(title(h)).toBe('January 2021')
+    expect(navBtn(h, 'Previous month').disabled).toBe(true)
+    expect(navBtn(h, 'Previous month').title).toBe('Earliest page: Jan 10, 2021')
+    expect(navBtn(h, 'Next month').disabled).toBe(false)
+
+    // Latest returns to December 2021.
+    await press(h, 'Latest')
+    expect(title(h)).toBe('December 2021')
+
+    // Week mode stops at last/first week and labels tooltips with bounds.
+    await press(h, 'Week')
+    expect(title(h)).toBe('Nov 28 – Dec 4, 2021')
+    expect(navBtn(h, 'Next week').disabled).toBe(true)
+    expect(navBtn(h, 'Next week').title).toBe('Latest page: Dec 3, 2021')
+    expect(navBtn(h, 'Previous week').disabled).toBe(false)
+
+    // Rolling mode stops at latest/earliest months with bound tooltips.
+    await press(h, 'Rolling')
+    expect(navBtn(h, 'Next month').disabled).toBe(true)
+    expect(navBtn(h, 'Next month').title).toBe('Latest page: Dec 3, 2021')
+    await press(h, 'Previous month')
+    await press(h, 'Previous month')
+    expect(title(h)).toBe('January 2021')
+    expect(navBtn(h, 'Previous month').disabled).toBe(true)
+    expect(navBtn(h, 'Previous month').title).toBe('Earliest page: Jan 10, 2021')
+  })
+
+  it('Card dates (future-only): opens on Earliest with disabled Previous arrow', async () => {
+    const files = {
+      ...calendarFiles('2026-11-15'),
+      ...makeCalendarFolder(
+        'Future2027',
+        '    - type: calendar\n      name: Calendar\n      dateProperty: note.Start\n      calendarRange: cards\n',
+        [
+          { title: 'Launch', start: '2027-03-10' },
+          { title: 'Followup', start: '2027-05-04' },
+        ],
+      ),
+    }
+    h = await openFolder('Future2027', files)
+    expect(title(h)).toBe('March 2027')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Earliest')
+    expect(navBtn(h, 'Previous month').disabled).toBe(true)
+    expect(navBtn(h, 'Previous month').title).toBe('Earliest page: Mar 10, 2027')
+    expect(navBtn(h, 'Next month').disabled).toBe(false)
+    await press(h, 'Next month')
+    await press(h, 'Next month')
+    expect(title(h)).toBe('May 2027')
+    expect(navBtn(h, 'Next month').disabled).toBe(true)
+    expect(navBtn(h, 'Next month').title).toBe('Latest page: May 4, 2027')
+    await press(h, 'Earliest')
+    expect(title(h)).toBe('March 2027')
+  })
+
+  it('Custom range (both bounds): allows empty months inside range, clamps arrows, and filters Rolling', async () => {
+    const files = {
+      ...calendarFiles('2026-11-15'),
+      ...makeCalendarFolder(
+        'Year2022',
+        '    - type: calendar\n      name: Calendar\n      dateProperty: note.Start\n      calendarRange: custom\n      calendarFrom: "2022-01-01"\n      calendarTo: "2022-12-31"\n',
+        [
+          { title: 'Too early', start: '2021-12-20' },
+          { title: 'May note', start: '2022-05-12' },
+          { title: 'Too late', start: '2023-01-05' },
+        ],
+      ),
+    }
+    h = await openFolder('Year2022', files)
+    expect(title(h)).toBe('December 2022')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Latest')
+    expect(navBtn(h, 'Next month').disabled).toBe(true)
+    expect(navBtn(h, 'Next month').title).toBe('Range ends Dec 31, 2022')
+    expect(h.text()).toContain('Nothing in December 2022')
+
+    // Jump Picker shows dots only on May 2022, disables prev/next year, allows empty months inside 2022.
+    await clickEl(h, titleBtn(h))
+    expect(picker(h)).not.toBeNull()
+    expect(navBtn(h, 'Previous year').disabled).toBe(true)
+    expect(navBtn(h, 'Next year').disabled).toBe(true)
+    expect(pickerMonth(h, '2022-05').dataset.populated).toBe('true')
+    expect(pickerMonth(h, '2022-05').querySelector('.folder-cal__picker-dot')).not.toBeNull()
+    expect(pickerMonth(h, '2022-03').dataset.populated).toBeUndefined()
+    expect(pickerMonth(h, '2022-03').disabled).toBe(false)
+
+    // Tapping empty March 2022 jumps there and closes picker.
+    await clickEl(h, pickerMonth(h, '2022-03'))
+    expect(picker(h)).toBeNull()
+    expect(title(h)).toBe('March 2022')
+    expect(h.text()).toContain('Nothing in March 2022')
+
+    // Rolling mode filters agendaDays strictly to [2022-01-01, 2022-12-31].
+    await press(h, 'Rolling')
+    expect(days(h)).toEqual(['Thu, May 12: May note'])
+    expect(count(h)).toBe('1 of 3 pages')
+  })
+
+  it('Custom range (half-open): bounds only the set side in Month, Rolling, and Jump Picker', async () => {
+    const base = calendarFiles('2026-11-15')
+    const folderMd = (base['Events/.folder.md'] as string).replace(
+      '      name: Calendar\n',
+      '      name: Calendar\n      calendarRange: custom\n      calendarFrom: "2026-11-01"\n',
+    )
+    h = await openFolder('Events', { ...base, 'Events/.folder.md': folderMd })
+    expect(title(h)).toBe('November 2026')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Today')
+    expect(navBtn(h, 'Previous month').disabled).toBe(true)
+    expect(navBtn(h, 'Previous month').title).toBe('Range starts Nov 1, 2026')
+    expect(navBtn(h, 'Next month').disabled).toBe(false)
+
+    // Jump Picker disables Jan–Oct 2026 and Previous year, keeps Nov–Dec 2026 and Next year enabled.
+    await clickEl(h, titleBtn(h))
+    expect(navBtn(h, 'Previous year').disabled).toBe(true)
+    expect(navBtn(h, 'Next year').disabled).toBe(false)
+    expect(pickerMonth(h, '2026-10').disabled).toBe(true)
+    expect(pickerMonth(h, '2026-11').disabled).toBe(false)
+    expect(pickerMonth(h, '2026-12').disabled).toBe(false)
+    // Open forward: advance to 2027 and jump to Feb 2027.
+    await clickEl(h, navBtn(h, 'Next year'))
+    expect(h.host.querySelector('.folder-cal__picker-year')?.textContent).toBe('2027')
+    expect(pickerMonth(h, '2027-02').disabled).toBe(false)
+    await clickEl(h, pickerMonth(h, '2027-02'))
+    expect(title(h)).toBe('February 2027')
+    expect(picker(h)).toBeNull()
+
+    // Rolling mode filters out September and October 2026 while keeping November 2026 through January 2027.
+    await press(h, 'Rolling')
+    expect([...h.host.querySelectorAll('.folder-agenda__month')].map((m) => m.textContent)).toEqual([
+      'November 2026',
+      'December 2026',
+      'January 2027',
+      'No date',
+    ])
+  })
+
+  it('Jump Picker works across Week, Month, and Rolling and closes on Escape', async () => {
+    h = await openFolder('Events', calendarFiles('2026-11-15'))
+    // Month mode: jump from November 2026 to September 2026.
+    await clickEl(h, titleBtn(h))
+    expect(pickerMonth(h, '2026-09').dataset.populated).toBe('true')
+    expect(pickerMonth(h, '2026-08').dataset.populated).toBeUndefined()
+    await clickEl(h, pickerMonth(h, '2026-09'))
+    expect(title(h)).toBe('September 2026')
+    expect(days(h)).toEqual(['Sun, Sep 6: Winter fair'])
+    expect(picker(h)).toBeNull()
+
+    // Week mode: jump to December 2026 (week containing Dec 1, 2026).
+    await press(h, 'Week')
+    await clickEl(h, titleBtn(h))
+    await clickEl(h, pickerMonth(h, '2026-12'))
+    expect(title(h)).toBe('Nov 29 – Dec 5, 2026')
+    expect(days(h)).toEqual(['Sat, Dec 5: Family dinner'])
+
+    // Rolling mode: jump to January 2027 across year boundary.
+    await press(h, 'Rolling')
+    await clickEl(h, titleBtn(h))
+    await clickEl(h, navBtn(h, 'Next year'))
+    expect(pickerMonth(h, '2027-01').dataset.populated).toBe('true')
+    await clickEl(h, pickerMonth(h, '2027-01'))
+    expect(title(h)).toBe('January 2027')
+    expect(picker(h)).toBeNull()
+
+    // Escape closes an open picker.
+    await clickEl(h, titleBtn(h))
+    expect(picker(h)).not.toBeNull()
+    await act(async () => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await h.settle()
+    expect(picker(h)).toBeNull()
+  })
+
+  it('keying resets anchor, mode, and Jump Picker when switching calendar views or folders', async () => {
+    const files = {
+      ...calendarFiles('2026-11-15'),
+      ...makeCalendarFolder(
+        'TwoViews',
+        [
+          '    - type: calendar',
+          '      name: OpenCal',
+          '      dateProperty: note.Start',
+          '    - type: calendar',
+          '      name: CardsCal',
+          '      dateProperty: note.Start',
+          '      calendarRange: cards',
+          '',
+        ].join('\n'),
+        [{ title: 'Old item', start: '2021-08-14' }],
+      ),
+      ...makeCalendarFolder(
+        'OtherArchive',
+        '    - type: calendar\n      name: Calendar\n      dateProperty: note.Start\n      calendarRange: cards\n',
+        [{ title: 'Spring note', start: '2020-04-02' }],
+      ),
+    }
+    h = await openFolder('TwoViews', files)
+    // OpenCal starts in Open Month on November 2026; move anchor, switch to Week, open Jump Picker.
+    expect(title(h)).toBe('November 2026')
+    await press(h, 'Week')
+    await press(h, 'Next week')
+    expect(title(h)).toBe('Nov 22 – Nov 28, 2026')
+    await clickEl(h, titleBtn(h))
+    expect(picker(h)).not.toBeNull()
+
+    // Switching to CardsCal remounts FolderCalendar cleanly (no leaked Week mode, Nov 2026 anchor, or open picker).
+    await tab(h, 'CardsCal')
+    expect(pressed(h)).toBe('Month')
+    expect(title(h)).toBe('August 2021')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Latest')
+    expect(picker(h)).toBeNull()
+
+    // Switch to another folder via Search: keying by `place` remounts cleanly with its own range and mode.
+    await press(h, 'Rolling')
+    await h.click('Search')
+    await waitFor(h, () => h!.host.querySelector('.tree') !== null)
+    await h.settle()
+    const row = [...h.host.querySelectorAll<HTMLElement>('.tree__row')].find((r) => r.querySelector('.tree__label')?.textContent === 'OtherArchive')!
+    await act(async () => void row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, HOLD_MS + 30))))
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.hold-menu__item')].find((b) => b.textContent === 'Open folder page')!.click())
+    await waitFor(h, () => h!.host.querySelector('.folder-cal__title')?.textContent === 'April 2020')
+    await h.settle()
+    expect(pressed(h)).toBe('Month')
+    expect(title(h)).toBe('April 2020')
+    expect(h.host.querySelector('.folder-cal__today')?.textContent).toBe('Latest')
+    expect(picker(h)).toBeNull()
   })
 })

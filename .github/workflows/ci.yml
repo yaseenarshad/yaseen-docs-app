@@ -123,6 +123,9 @@ jobs:
       - run: npm run drawio:pack
       - run: npm run lint
       - run: npm run typecheck
+        env:
+          # client/tsconfig.json (~3k files, ~2.4 GB peak) exceeds Node's 2 GB default heap on the hosted Mac runner.
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: npm run build
         env:
           # Monaco (the code tab, YAZ-3438) makes the renderer build need more heap than Node's default on

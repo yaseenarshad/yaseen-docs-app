@@ -10,7 +10,7 @@ import { formatDate, parseIsoDate, renderDate } from './expr/dates'
 import type { FolderSettings } from './folderSettingsRead'
 import { writableKey } from './readOnlyRows'
 import { allPropertyKeys } from './view/properties'
-import type { CalendarCardStyle, ViewDef, ViewSet } from './viewSchema'
+import type { CalendarCardStyle, CalendarRangeMode, ViewDef, ViewSet } from './viewSchema'
 
 /** The Calendar's scales (YAZ-4558 D22, YAZ-5588 Rolling) in the switch's order, with their words: the toolbar's switch and the View tab's "Opens in" share them. */
 export type CalendarScale = FolderPagesSettings['calendarScale']
@@ -263,25 +263,150 @@ export function addMonths(day: DayKey, months: number): DayKey {
   return formatDate(new Date(first.getFullYear(), first.getMonth(), Math.min(Number(day.slice(8, 10)), last)).getTime(), 'YYYY-MM-DD')
 }
 
-/** Months a Rolling calendar goes past its earliest and its latest dated card (YAZ-5609), and around today with none. */
-export const ROLL_MARGIN_MONTHS = 3
+/** Months an Open Rolling calendar extends forward past today/latest card, and either side of today with no dated cards (YAZ-6751). */
+export const ROLL_OPEN_FORWARD_MONTHS = 3
 export const ROLL_EMPTY_MONTHS = 12
 
+/** A calendar's Range choices (YAZ-6751) in View Settings order, with their labels. */
+export const CALENDAR_RANGES: readonly (readonly [CalendarRangeMode, string])[] = [
+  ['open', 'Open'],
+  ['cards', 'Card dates'],
+  ['custom', 'Custom'],
+]
+
+/** A view's calendar range mode (YAZ-6751): `cards` or `custom`, else `open`. */
+export const calendarRangeModeOf = (view: Pick<ViewDef, 'calendarRange'>): CalendarRangeMode =>
+  view.calendarRange === 'cards' || view.calendarRange === 'custom' ? view.calendarRange : 'open'
+
+export type CalendarHomeLabel = 'Today' | 'Latest' | 'Earliest'
+
+/** A calendar's resolved navigation bounds and opening/home target (YAZ-6751). */
+export interface ResolvedCalendarRange {
+  mode: CalendarRangeMode
+  /** Hard lower bound (`YYYY-MM-DD`), or null when open backward. */
+  min: DayKey | null
+  /** Hard upper bound (`YYYY-MM-DD`), or null when open forward. */
+  max: DayKey | null
+  /** Opening date and home button label (`Today`, `Latest`, or `Earliest`). */
+  home: { day: DayKey; label: CalendarHomeLabel }
+}
+
 /**
- * Rolling's ends (YAZ-5609): the first day of its first and of its last week. From the earliest dated day less
- * `ROLL_MARGIN_MONTHS` to the latest plus as many, or `ROLL_EMPTY_MONTHS` either side of today with no dated card;
- * today is always in.
+ * Resolve a calendar view's bounds and opening/home target (YAZ-6751):
+ * - `open`: unbounded in Month/Week, opens on `today`.
+ * - `cards`: dynamic `[min, max]` across one-day cards and multi-day spans (Start + End dates).
+ * - `custom`: explicit `calendarFrom` / `calendarTo` (either may be absent for half-open bounds; `to < from` clamps to `from`).
+ * Shared by Mac (`CalendarView.tsx`) and phone (`FolderCards.tsx`).
  */
-export function rollingEnds(dated: Iterable<DayKey>, today: DayKey, sundayFirst = false): { first: DayKey; last: DayKey } {
+export function resolveCalendarRange(
+  view: Pick<ViewDef, 'calendarRange' | 'calendarFrom' | 'calendarTo'>,
+  days: Iterable<DayKey>,
+  multi: readonly Span[],
+  today: DayKey,
+): ResolvedCalendarRange {
+  const mode = calendarRangeModeOf(view)
+  let min: DayKey | null = null
+  let max: DayKey | null = null
+  if (mode === 'cards') {
+    const take = (day: DayKey) => {
+      if (min === null || day < min) min = day
+      if (max === null || day > max) max = day
+    }
+    for (const day of days) take(day)
+    for (const span of multi) {
+      take(span.start)
+      take(span.end)
+    }
+  } else if (mode === 'custom') {
+    const from = dayOf(view.calendarFrom)
+    const to = dayOf(view.calendarTo)
+    min = from
+    max = from !== null && to !== null && to < from ? from : to
+  }
+  const home =
+    max !== null && today > max
+      ? { day: max, label: 'Latest' as const }
+      : min !== null && today < min
+        ? { day: min, label: 'Earliest' as const }
+        : { day: today, label: 'Today' as const }
+  return { mode, min, max, home }
+}
+
+/** Clamp `day` into `[min, max]` when either bound is set. */
+export function clampDay(day: DayKey, min: DayKey | null, max: DayKey | null): DayKey {
+  if (min !== null && day < min) return min
+  if (max !== null && day > max) return max
+  return day
+}
+
+/** Whether Month or Week can step one period backward (-1) or forward (1) within `[min, max]`. */
+export function canStepPeriod(scale: 'month' | 'week', anchor: DayKey, min: DayKey | null, max: DayKey | null, by: -1 | 1, sundayFirst = false): boolean {
+  if (by < 0) {
+    if (min === null) return true
+    if (scale === 'month') return anchor.slice(0, 7) > min.slice(0, 7)
+    return weekDays(anchor, sundayFirst)[0] > weekDays(min, sundayFirst)[0]
+  }
+  if (max === null) return true
+  if (scale === 'month') return anchor.slice(0, 7) < max.slice(0, 7)
+  return weekDays(anchor, sundayFirst)[0] < weekDays(max, sundayFirst)[0]
+}
+
+/** Every `YYYY-MM` month that contains at least one dated card or is covered by a multi-day span (YAZ-6751 Jump Picker). */
+export function populatedMonthsOf(days: Iterable<DayKey>, multi: readonly Span[]): Set<string> {
+  const months = new Set<string>()
+  for (const day of days) months.add(day.slice(0, 7))
+  for (const span of multi) {
+    let cur = `${span.start.slice(0, 7)}-01`
+    const endMonth = span.end.slice(0, 7)
+    while (cur.slice(0, 7) <= endMonth) {
+      months.add(cur.slice(0, 7))
+      cur = monthStart(cur, 1)
+    }
+  }
+  return months
+}
+
+/** Tooltip for a disabled `‹` or `›` button at a bound (YAZ-6751), or the normal label when enabled. */
+export function stepTooltip(direction: 'prev' | 'next', unit: 'month' | 'week', disabled: boolean, bound: DayKey | null, mode: CalendarRangeMode): string {
+  if (!disabled || bound === null) return `${direction === 'prev' ? 'Previous' : 'Next'} ${unit}`
+  const label = dayLabel(bound)
+  if (mode === 'custom') return direction === 'prev' ? `Range starts ${label}` : `Range ends ${label}`
+  return direction === 'prev' ? `Earliest page: ${label}` : `Latest page: ${label}`
+}
+
+/**
+ * Rolling's ends (YAZ-5609, YAZ-6751): the first day of its first and of its last week.
+ * - `cards` (with dated cards): exact earliest to latest dated card, never forcing `today`.
+ * - `custom`: honors `min` / `max` when set; an open side falls back to the open rule.
+ * - `open` (or `cards` with 0 dated cards): from `min(earliest, today)` to `max(latest, today) + ROLL_OPEN_FORWARD_MONTHS`,
+ *   or `ROLL_EMPTY_MONTHS` either side of `today` with no dated cards.
+ */
+export function rollingEnds(
+  dated: Iterable<DayKey>,
+  today: DayKey,
+  sundayFirst = false,
+  range?: Pick<ResolvedCalendarRange, 'mode' | 'min' | 'max'>,
+): { first: DayKey; last: DayKey } {
   let lo: DayKey | null = null
   let hi: DayKey | null = null
   for (const day of dated) {
     if (lo === null || day < lo) lo = day
     if (hi === null || day > hi) hi = day
   }
-  const from = lo === null ? addMonths(today, -ROLL_EMPTY_MONTHS) : addMonths(lo, -ROLL_MARGIN_MONTHS)
-  const to = hi === null ? addMonths(today, ROLL_EMPTY_MONTHS) : addMonths(hi, ROLL_MARGIN_MONTHS)
-  return { first: weekDays(from < today ? from : today, sundayFirst)[0], last: weekDays(to > today ? to : today, sundayFirst)[0] }
+  if (range?.mode === 'cards' && range.min !== null && range.max !== null) {
+    return { first: weekDays(range.min, sundayFirst)[0], last: weekDays(range.max, sundayFirst)[0] }
+  }
+  const openFrom = lo === null ? addMonths(today, -ROLL_EMPTY_MONTHS) : lo < today ? lo : today
+  const openTo = hi === null ? addMonths(today, ROLL_EMPTY_MONTHS) : addMonths(hi > today ? hi : today, ROLL_OPEN_FORWARD_MONTHS)
+  if (range?.mode === 'custom') {
+    let from = range.min ?? openFrom
+    let to = range.max ?? openTo
+    if (range.min !== null && range.max === null && to < from) to = addMonths(from, ROLL_OPEN_FORWARD_MONTHS)
+    if (range.max !== null && range.min === null && from > to) from = addMonths(to, -ROLL_EMPTY_MONTHS)
+    if (to < from) to = from
+    return { first: weekDays(from, sundayFirst)[0], last: weekDays(to, sundayFirst)[0] }
+  }
+  return { first: weekDays(openFrom, sundayFirst)[0], last: weekDays(openTo, sundayFirst)[0] }
 }
 
 /** A calendar's "Between months" width (YAZ-5608): its whole px 1–`MAX_CAL_LINE`, else 0 (Off, the default). */
