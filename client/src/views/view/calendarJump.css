@@ -1,0 +1,183 @@
+/* Month/Year Jump Picker popover and calendar header trigger (YAZ-6754). */
+
+.view-cal__month-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 auto 0 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: background 120ms ease;
+}
+
+.view-cal__month-btn:hover,
+.view-cal__month-btn[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
+
+.view-cal__month-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.view-cal__month-chev {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-muted);
+  transition: transform 120ms ease, color 120ms ease;
+}
+
+.view-cal__month-btn:hover .view-cal__month-chev,
+.view-cal__month-btn[aria-expanded='true'] .view-cal__month-chev {
+  color: var(--fg);
+}
+
+.view-cal__month-btn[aria-expanded='true'] .view-cal__month-chev {
+  transform: rotate(180deg);
+}
+
+.view-popover.view-cal__jump {
+  min-width: 0;
+  width: 232px;
+  padding: 10px;
+  overflow: visible;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+
+.view-cal__jump-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.view-cal__jump-year {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  user-select: none;
+}
+
+.view-cal__jump-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.view-cal__jump-step:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.view-cal__jump-step:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.view-cal__jump-step:disabled {
+  color: var(--fg-muted);
+  opacity: 0.35;
+  cursor: default;
+}
+
+.view-cal__jump-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.view-cal__jump-month {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.view-cal__jump-month:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.view-cal__jump-month:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.view-cal__jump-month[aria-current='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.view-cal__jump-month[aria-current='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.view-cal__jump-month:disabled {
+  background: transparent;
+  color: var(--fg-muted);
+  opacity: 0.35;
+  cursor: default;
+}
+
+.view-cal__jump-label {
+  line-height: 1;
+}
+
+.view-cal__jump-dot {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.view-cal__jump-month:disabled .view-cal__jump-dot {
+  background: var(--fg-muted);
+}
