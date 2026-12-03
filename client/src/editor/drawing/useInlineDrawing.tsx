@@ -23,6 +23,7 @@ import { inlineDrawingPathAtLine } from '@shared/inlineLine'
 import { MAX_FILE_BYTES } from '@shared/types'
 import { ConfirmSheet } from '../../components/ConfirmSheet'
 import type { InlineDrawingModalProps } from '../../drawings/DrawingModal'
+import { copyDocsLink } from '../../lib/copyDocsLink'
 import { copyText } from '../../lib/copyText'
 import type { NoticeKind } from '../../lib/notice'
 import { useUnit } from '../../vault/unitWord'
@@ -316,6 +317,11 @@ export function useInlineDrawing(host: InlineDrawingHost): {
   const hasOpenInTab = host.onOpenInTab !== undefined
   const hasOpenExplore = host.onOpenExplore !== undefined
 
+  const copyLink = useCallback((index: number) => {
+    const h = hostRef.current
+    void copyDocsLink({ path: h.path, root: h.root, drawingIndex: index }, (message, kind) => h.onNotice?.(message, kind))
+  }, [])
+
   const inlineProps = useMemo<InlineDrawingDeps>(
     () => ({
       root: host.root,
@@ -326,8 +332,9 @@ export function useInlineDrawing(host: InlineDrawingHost): {
       onOpenInTab: hasOpenInTab ? openInTabFromView : undefined,
       onOpenExplore: hasOpenExplore ? openInExploreFromView : undefined,
       onCopyPath: copyPath,
+      onCopyLink: copyLink,
     }),
-    [host.root, host.path, openEdit, moveToFile, requestDelete, hasOpenInTab, openInTabFromView, hasOpenExplore, openInExploreFromView, copyPath],
+    [host.root, host.path, openEdit, moveToFile, requestDelete, hasOpenInTab, openInTabFromView, hasOpenExplore, openInExploreFromView, copyPath, copyLink],
   )
 
   const modalProps = useMemo<InlineDrawingModalState | null>(() => {

@@ -197,7 +197,7 @@ describe('"Freeze up to this row" in the row right-click (YAZ-4537)', () => {
   it('the view group: Filter, then Freeze up to this row; Unfreeze rows only while rows are frozen (YAZ-3746 13AW)', () => {
     const { el } = mount(table(''))
     rightClickRow(el, 'Attribution')
-    expect(items(el).map((b) => b.textContent)).toEqual(['Open', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path'])
+    expect(items(el).map((b) => b.textContent)).toEqual(['Open', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path', 'Copy link'])
     const groups = [...el.querySelectorAll('.ctx-menu .ctx-menu__group')]
     // The row menu of 13AW: the opens, the clipboard, the edits, New row below, the view group (the cell's Filter ›, then the freeze), Copy path.
     expect(groups).toHaveLength(6)

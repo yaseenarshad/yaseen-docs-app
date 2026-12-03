@@ -4,11 +4,12 @@ import { keyHint, type HotkeyOverrides } from '@shared/hotkeyBindings'
 import { parseInlineRef } from '@shared/inlineRef'
 import { landOnCard, openCardWindow } from '../editor/card/cardOpen'
 import { landOnInlineDrawing } from '../editor/drawing/inlineDrawingLand'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { copyText } from '../lib/copyText'
 import { resolveInlineCopyPath } from '../lib/inlinePath'
 import type { NoticeKind, NoticeType } from '../lib/notice'
 import type { SearchCandidate } from '../search/searchCandidates'
-import { CopyIcon, NewTabIcon, NewWindowIcon, ShowInSidebarIcon } from '../views/view/icons'
+import { CopyIcon, LinkIcon, NewTabIcon, NewWindowIcon, ShowInSidebarIcon } from '../views/view/icons'
 import { isMenuIconVisible } from '../views/view/menuIconsStore'
 import { errorText, type MenuAction, type MenuSection } from './menuSections'
 
@@ -117,7 +118,16 @@ export function inlineRowMenuSections(
         : []),
       { id: 'show-in-sidebar', label: 'Show in sidebar', ...(isMenuIconVisible('showInSidebar') ? { icon: createElement(ShowInSidebarIcon) } : {}), onSelect: () => onRevealInFiles(page) },
     ]
-    return [openGroup, [copyPathItem], openInGroup]
+    const copyDrawingLinkItem: MenuAction = {
+      id: 'copy-link',
+      label: 'Copy link',
+      icon: createElement(LinkIcon),
+      hint: keyHint('copyLink', hotkeys),
+      onSelect: () => {
+        void copyDocsLink({ path: page, ...(card.index !== undefined ? { drawingIndex: card.index } : {}) }, onNotice)
+      },
+    }
+    return [openGroup, [copyPathItem, copyDrawingLinkItem], openInGroup]
   }
 
   const openGroup: MenuSection = [
@@ -172,6 +182,14 @@ export function inlineRowMenuSections(
           },
         ]
       : []),
+    {
+      id: 'copy-web-link',
+      label: 'Copy web link',
+      icon: createElement(LinkIcon),
+      onSelect: () => {
+        void copyDocsLink({ path: page, ...(card.id !== undefined ? { cardId: card.id } : {}) }, onNotice)
+      },
+    },
   ]
   return [openGroup, copyGroup, openInGroup]
 }

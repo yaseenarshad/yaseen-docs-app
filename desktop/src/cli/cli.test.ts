@@ -1608,3 +1608,70 @@ describe('YAZ-6151: card lifecycle and board CLI wiring', () => {
     expect(res.out).toContain('cards are off for this vault')
   })
 })
+
+describe('yaseendocs link (YAZ-6786 W5)', () => {
+  const initGitRepo = async (repoDir: string, remoteUrl: string): Promise<void> => {
+    const { execFileSync } = await import('node:child_process')
+    execFileSync('git', ['init', '-q'], { cwd: repoDir })
+    execFileSync('git', ['remote', 'add', 'origin', remoteUrl], { cwd: repoDir })
+  }
+
+  it('builds r=owner/repo&id=ID for a git-backed ID page and supports --markdown, --json, --drawing, --line, and --card', async () => {
+    const root = await vault('ops', {
+      'runbooks/deploy-yaz-42.md': '---\nid: YAZ-42\ntitle: Deploy Guide\n---\n```card\nStep 1\n```\n<!-- card: YAZ-99, title "Rollback" -->\n',
+    })
+    await initGitRepo(root, 'https://github.com/demandkit/ops.git')
+    const pagePath = path.join(root, 'runbooks/deploy-yaz-42.md')
+
+    const plain = await run(['link', pagePath])
+    expect(plain).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-42\n', err: '' })
+
+    const md = await run(['link', pagePath, '--markdown'])
+    expect(md).toEqual({ code: 0, out: '[Deploy Guide](https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-42)\n', err: '' })
+
+    const drawing = await run(['link', pagePath, '--drawing', '2', '--line', '15'])
+    expect(drawing).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-42&drawing=2&line=15\n', err: '' })
+
+    const card = await run(['link', pagePath, '--card', 'YAZ-99', '--json'])
+    expect(card.code).toBe(0)
+    expect(JSON.parse(card.out)).toEqual({
+      url: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-99',
+      title: 'Rollback',
+      markdown: '[Rollback](https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-99)',
+      vault: { kind: 'repo', repo: 'demandkit/ops' },
+      item: { kind: 'id', id: 'YAZ-99' },
+    })
+  })
+
+  it('falls back to v=<folder> & p=<relPath> for non-git vaults and enforces the .git-at-root gate for subfolder vaults', async () => {
+    // Non-git vault without IDs
+    const notes = await vault('Notes', { 'guides/hello world.md': '# Hello\n' }, false)
+    const noteRes = await run(['link', path.join(notes, 'guides/hello world.md')])
+    expect(noteRes).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#v=Notes&p=guides/hello%20world.md\n', err: '' })
+
+    // Subfolder vault nested inside a parent git monorepo must NOT inherit the parent repo's `r=`
+    const mono = path.join(dir, 'monorepo')
+    await mkdir(mono, { recursive: true })
+    await initGitRepo(mono, 'git@github.com:demandkit/monorepo.git')
+    const subVault = path.join(mono, 'subvault')
+    await mkdir(path.join(subVault, VAULT_CONFIG_DIR), { recursive: true })
+    await writeFile(path.join(subVault, 'plan.md'), '# Plan\n', 'utf8')
+    const subRes = await run(['link', path.join(subVault, 'plan.md')])
+    expect(subRes).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#v=subvault&p=plan.md\n', err: '' })
+  })
+
+  it('builds vault-root and folder-page links, and refuses missing paths or bad flags', async () => {
+    const root = await vault('Wiki', { 'Projects/.folder.md': '---\nid: YAZ-7\ntitle: Projects\n---\n' })
+    const rootRes = await run(['link', root])
+    expect(rootRes).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#v=Wiki\n', err: '' })
+
+    const folderRes = await run(['link', path.join(root, 'Projects')])
+    expect(folderRes).toEqual({ code: 0, out: 'https://docs.yaseenarshad.com/open#v=Wiki&id=YAZ-7\n', err: '' })
+
+    const missing = await run(['link', path.join(root, 'nope.md')])
+    expect(missing.code).toBe(1)
+
+    const badDrawing = await run(['link', root, '--drawing', '-1'])
+    expect(badDrawing.code).toBe(2)
+  })
+})

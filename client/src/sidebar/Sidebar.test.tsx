@@ -991,9 +991,9 @@ describe('Sidebar file-row open gestures (D2 GRO-2168, I3 GRO-2235)', () => {
     expect(fileRow(el)?.classList.contains('tree__row--active')).toBe(true)
   })
 
-  it('a page row, a folder row and blank space offer one item that copies text, "Copy path": beside the file clipboard\'s Copy, nothing else is named Copy — no "Copy ID" (YAZ-2420 D22, D31)', async () => {
+  it('a page row, a folder row and blank space offer "Copy path" and "Copy link": beside the file clipboard\'s Copy, nothing else is named Copy — no "Copy ID" (YAZ-2420 D22, D31; YAZ-6786)', async () => {
     const { el } = await mount()
-    for (const [target, copies] of [['.tree__row--file', ['Copy', 'Copy path']], ['.tree__row--dir', ['Copy', 'Copy path']], ['.sidebar__body', ['Copy path']]] as const) {
+    for (const [target, copies] of [['.tree__row--file', ['Copy', 'Copy path', 'Copy link']], ['.tree__row--dir', ['Copy', 'Copy path', 'Copy link']], ['.sidebar__body', ['Copy path', 'Copy link']]] as const) {
       act(() => void el.querySelector(target)?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
       expect(menuItems(el).map((b) => b.textContent).filter((label) => label?.startsWith('Copy'))).toEqual(copies)
     }
@@ -1071,12 +1071,12 @@ describe('Sidebar view-only file routing (YAZ-1301)', () => {
  * confuse, and the `[[` picker already links from inside a page. One tombstone test, so the
  * item cannot creep back on any row kind.
  */
-describe('Sidebar copy link (retired, YAZ-1554)', () => {
-  it('no row kind offers "Copy link" — file, folder or blank space — while "Copy path" stays', async () => {
+describe('Sidebar portable Copy link (YAZ-6786 D5A)', () => {
+  it('file, folder, and blank space all offer "Copy link" right beside "Copy path"', async () => {
     const { el } = await mount()
     for (const selector of ['.tree__row--file', '.tree__row--dir', '.sidebar__body']) {
       act(() => void el.querySelector(selector)?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
-      expect(itemByLabel(el, 'Copy link')).toBeUndefined()
+      expect(itemByLabel(el, 'Copy link')).toBeDefined()
       expect(itemByLabel(el, 'Copy path')).toBeDefined()
       act(() => void el.querySelector('.ctx-overlay')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     }
@@ -8635,6 +8635,7 @@ describe('context menu order (GRO-2272 C1a)', () => {
       'Copy',
       'Paste',
       'Copy path',
+      'Copy link',
       // The create rows (YAZ-3085 D3): page, drawing, folder — each a click and a hover list. The
       // dated twins and the boards' items are in the lists, which stay closed until a hover.
       'New page',
@@ -10934,7 +10935,7 @@ describe('several vaults in one window (YAZ-2602)', () => {
     }
     rightClick(body(el))
     // "Open folder page" leads (YAZ-4921): the one vault's root page.
-    expect(topItems(el)).toEqual(['Open folder page', 'Paste', 'Copy path', 'New page', 'New drawing', 'New folder', 'Open in', 'Add vault to this window'])
+    expect(topItems(el)).toEqual(['Open folder page', 'Paste', 'Copy path', 'Copy link', 'New page', 'New drawing', 'New folder', 'Open in', 'Add vault to this window'])
     const leaves = flyout(el, 'Add vault to this window')
     expect(leaves.map((b) => b.textContent)).toEqual(['Second', 'First', 'Open folder…'])
     act(() => leaves[1].click())
@@ -10986,7 +10987,7 @@ describe('several vaults in one window (YAZ-2602)', () => {
     const { el, b, props } = await two({ review: true })
     rightClick(rowByPath(el, b))
     // Review is on in a vault with IDs: a vault creates as a folder does, New card too (YAZ-5037).
-    expect(topItems(el)).toEqual(['Open folder page', 'Paste', 'Copy path', 'New page', 'New card', 'New drawing', 'New folder', 'Open by itself', 'Open in', 'Remove from this window'])
+    expect(topItems(el)).toEqual(['Open folder page', 'Paste', 'Copy path', 'Copy link', 'New page', 'New card', 'New drawing', 'New folder', 'Open by itself', 'Open in', 'Remove from this window'])
     expect(flyout(el, 'Open in').map((item) => item.textContent)).toEqual(['VS Code', 'Reveal in Finder'])
     await act(async () => itemByLabel(el, 'Copy path')?.click())
     expect(writeText).toHaveBeenCalledExactlyOnceWith(b)
@@ -12420,7 +12421,7 @@ describe('several vaults in one window (YAZ-2602)', () => {
     const { el, b, input, props, rerender } = await searchTwo()
     await type(input, 'plan')
     rightClick(rowByPath(el, b))
-    expect(topItems(el)).toEqual(['Show in sidebar', 'Open folder page', 'Paste', 'Copy path', 'New page', 'New drawing', 'New folder', 'Open by itself', 'Open in', 'Remove from this window'])
+    expect(topItems(el)).toEqual(['Show in sidebar', 'Open folder page', 'Paste', 'Copy path', 'Copy link', 'New page', 'New drawing', 'New folder', 'Open by itself', 'Open in', 'Remove from this window'])
     act(() => itemByLabel(el, 'New page')?.click())
     expect(props.onRevealInFiles).toHaveBeenCalledExactlyOnceWith(b)
     await rerender({ lens: 'files', revealRequest: { id: 1, path: b } })
@@ -13024,7 +13025,7 @@ describe('the Search tab\'s sort and dates (YAZ-3511)', () => {
     // Right-clicking the inline drawing highlights it and opens its full parity context menu; "Show in page" opens the page and schedules landing.
     act(() => inlineRow!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })))
     expect(inlineRow!.classList.contains('tree__row--selected')).toBe(true)
-    expect(items(m.el)).toEqual(['Show in page', 'Open in new tab', 'Open in new window', 'Show in sidebar', 'Copy path⌘⇧C', 'Open in'])
+    expect(items(m.el)).toEqual(['Show in page', 'Open in new tab', 'Open in new window', 'Show in sidebar', 'Copy path⌘⇧C', 'Copy link⌥⌘⇧C', 'Open in'])
     act(() => itemByLabel(m.el, 'Show in page')?.click())
     expect(m.props.onOpenFile).toHaveBeenCalledWith('/v/Plan.md')
     expect(takeInlineDrawingLanding('/v/Plan.md', 0)).toBe(true)
@@ -13087,7 +13088,7 @@ describe('the Search tab\'s sort and dates (YAZ-3511)', () => {
       // Right-click opens full card parity menu and highlights the row
       act(() => cardBtn!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })))
       expect(cardBtn!.classList.contains('tree__row--selected')).toBe(true)
-      expect(items(m.el)).toEqual(['Show in page', 'Open in new tab', 'Open in new window', 'Open in Explore', 'Show in sidebar', 'Copy path⌘⇧C', 'Copy card IDGEO-140', 'Copy card link', 'Open in'])
+      expect(items(m.el)).toEqual(['Show in page', 'Open in new tab', 'Open in new window', 'Open in Explore', 'Show in sidebar', 'Copy path⌘⇧C', 'Copy card IDGEO-140', 'Copy card link', 'Copy web link', 'Open in'])
 
       // Close menu and press ⌘⇧C in search input to copy canonical <page>:<line>
       act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
@@ -13293,7 +13294,7 @@ describe('the folder page file row (YAZ-4587, D37)', () => {
     const labels = menuItems(el).map((b) => b.textContent)
     // Open, a new tab, a new window (YAZ-4778: the folder page in a new window), Copy path and "Open in ▸" (Finder, VS Code,
     // the default app), all of the folder.
-    expect(labels).toEqual(['Open folder page', 'Open in new tab', 'Open in new window', 'Copy path', 'Open in'])
+    expect(labels).toEqual(['Open folder page', 'Open in new tab', 'Open in new window', 'Copy path', 'Copy link', 'Open in'])
     act(() => itemByLabel(el, 'Open folder page')?.click())
     expect(props.onKeepFile).toHaveBeenCalledExactlyOnceWith('/v/Projects')
   })

@@ -157,8 +157,8 @@ describe('what the tray lists (D44, D45)', () => {
     act(() => void q(trayLine(el, 'photo.png'), '.other-files__name').dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })))
     expect(onOpenFileBackground).toHaveBeenCalledWith(`${STAGES}/photo.png`)
     rightClick(trayLine(el, 'Deck.pdf'))
-    // The ways to open, "Open in ›" (Reveal in Finder inside, YAZ-3746 13AW), then the page's Copy path.
-    expect(menuItems(el)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy path'])
+    // The ways to open, "Open in ›" (Reveal in Finder inside, YAZ-3746 13AW), then the page's Copy path and Copy link.
+    expect(menuItems(el)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy path', 'Copy link'])
   })
 
   it('is collapsible, and stays closed for this folder page', async () => {
@@ -198,8 +198,8 @@ describe('moving a page (D44, D46)', () => {
     rightClick(nameCell(el, 'Lead Gen'))
     const groups = [...el.querySelectorAll('.ctx-menu__group')].map((g) => [...g.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent))
     expect(groups.at(-1)).toEqual(['Delete page…'])
-    // "Add shortcut to ›" (YAZ-4797 demo) sits between them on a page row of a vault with IDs.
-    expect(groups.at(-2)).toEqual(['Copy path', 'Add shortcut to', 'Move to Other files'])
+    // "Add shortcut to ›" (YAZ-4797 demo) sits between Copy path/Copy link and Move to Other files on a page row of a vault with IDs.
+    expect(groups.at(-2)).toEqual(['Copy path', 'Copy link', 'Add shortcut to', 'Move to Other files'])
     expect(groups.flat()).toContain('Duplicate page')
     expect(groups.flat()).toContain('Filter') // "Filter ›": Show only this value, Hide this value (YAZ-3746 13AW)
   })
@@ -228,8 +228,8 @@ describe('moving a page (D44, D46)', () => {
     const el = await mount()
     expect(rowNames(el)).toEqual(['Lead Gen'])
     rightClick(trayLine(el, 'Sales'))
-    // The tray's own group (the move back) comes before the page's Copy path (YAZ-4608 C8, YAZ-3746 13AW).
-    expect(menuItems(el)).toEqual(['Open', 'Open in', 'Move back to the table', 'Copy path'])
+    // The tray's own group (the move back) comes before the page's Copy path and Copy link (YAZ-4608 C8, YAZ-3746 13AW).
+    expect(menuItems(el)).toEqual(['Open', 'Open in', 'Move back to the table', 'Copy path', 'Copy link'])
     click(menuItem(el, 'Move back to the table'))
     await settle()
     expect(otherFiles()).toBeUndefined()

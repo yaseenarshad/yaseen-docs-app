@@ -666,7 +666,7 @@ describe('the right-click waits for its guesses (YAZ-4464 D2)', () => {
       expect(pill).not.toBeNull()
       act(() => void pill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })))
       const linkItems = [...el.querySelectorAll<HTMLButtonElement>('.ctx-menu--editor .ctx-menu__item')].map((b) => b.textContent)
-      expect(linkItems).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path'])
+      expect(linkItems).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link'])
       expect(document.querySelector('.ctx-menu:not(.ctx-menu--editor)')).toBeNull()
       act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
 

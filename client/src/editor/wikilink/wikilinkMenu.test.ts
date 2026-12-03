@@ -50,10 +50,10 @@ function mouse(target: Element, type: 'mousedown' | 'contextmenu'): MouseEvent {
 const popupOf = (view: EditorView) => view.dom.parentElement!.querySelector<HTMLElement>('.ctx-menu--editor')
 const rowsOf = (popup: HTMLElement) => Array.from(popup.querySelectorAll<HTMLButtonElement>('.ctx-menu__item'))
 const rowNamed = (view: EditorView, label: string) => rowsOf(popupOf(view)!).find((row) => row.textContent === label)!
-/** The one link menu's rows (D23, YAZ-3740), with no App doors: an id link's, its top line the ID alone (YAZ-3747 demo), with Copy ID. */
-const idMenu = (id: string, aliasLabel: 'Add alias' | 'Edit alias' = 'Add alias') => [`ID: ${id}`, 'Open', 'Open in new tab', 'Copy name and ID', 'Copy ID', 'Copy path', 'Pill style', aliasLabel, 'Edit link', 'Remove link']
+/** The one link menu's rows (D23, YAZ-3740, YAZ-6786), with no App doors: an id link's, its top line the ID alone (YAZ-3747 demo), with Copy ID and Copy link. */
+const idMenu = (id: string, aliasLabel: 'Add alias' | 'Edit alias' = 'Add alias') => [`ID: ${id}`, 'Open', 'Open in new tab', 'Copy name and ID', 'Copy ID', 'Copy path', 'Copy link', 'Pill style', aliasLabel, 'Edit link', 'Remove link']
 /** A found name link's: no top line, it would repeat the pill (YAZ-3747 demo); no Copy ID. */
-const nameMenu = (aliasLabel: 'Add alias' | 'Edit alias' = 'Add alias') => ['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Pill style', aliasLabel, 'Edit link', 'Remove link']
+const nameMenu = (aliasLabel: 'Add alias' | 'Edit alias' = 'Add alias') => ['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link', 'Pill style', aliasLabel, 'Edit link', 'Remove link']
 /** A name link that finds nothing: no top line, no path to copy. */
 const deadNameMenu = (aliasLabel: 'Add alias' | 'Edit alias' = 'Add alias') => ['Open', 'Open in new tab', 'Copy name', 'Pill style', aliasLabel, 'Edit link', 'Remove link']
 /** A page that is gone (YAZ-3905 S10): what can be said, its ID to copy, Edit and Remove. */
@@ -82,7 +82,7 @@ describe('right-click on a rendered id link', () => {
     expect(mouse(linkSpan(root, 'Road Map'), 'contextmenu').defaultPrevented).toBe(true)
     const rows = rowsOf(popupOf(view)!)
     expect(rows.map((row) => row.textContent)).toEqual(idMenu(ID))
-    expect(rows.map((row) => row.disabled)).toEqual([true, false, false, false, false, false, false, false, false, false])
+    expect(rows.map((row) => row.disabled)).toEqual([true, false, false, false, false, false, false, false, false, false, false])
   })
 
   it('Copy ID copies exactly the id, says so, closes — and the document keeps every byte', async () => {
@@ -251,10 +251,10 @@ describe('a name link gets the same menu (YAZ-3609 D23)', () => {
     expect(nav.openBackground).toHaveBeenCalledExactlyOnceWith('/vault/Known.md')
   })
 
-  it('"Copy link" is gone (YAZ-3740): Copy name copies the page\'s name, not the alias or the heading', async () => {
+  it('Copy name copies the page\'s name, not the alias or the heading; Copy link copies the portable Docs URL (YAZ-3740, YAZ-6786)', async () => {
     const { root, nav, view } = await mount('pad [[Known#Q1|the plan]] tail\n')
     mouse(linkSpan(root, 'the plan'), 'contextmenu')
-    expect(rowNamed(view, 'Copy link')).toBeUndefined()
+    expect(rowNamed(view, 'Copy link')).toBeDefined()
     expect(rowNamed(view, 'Copy name').dataset.hint).toBeUndefined() // demo M1: the notice says it
     rowNamed(view, 'Copy name').click()
     expect(writeText).toHaveBeenCalledExactlyOnceWith('Known')
@@ -340,7 +340,7 @@ describe('a name link gets the same menu (YAZ-3609 D23)', () => {
     const { crepe, root, view } = await mount('pad [[Known]] tail\n')
     crepe.setReadonly(true)
     mouse(linkSpan(root, 'Known'), 'contextmenu')
-    expect(rowsOf(popupOf(view)!).map((row) => row.textContent)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Pill style'])
+    expect(rowsOf(popupOf(view)!).map((row) => row.textContent)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link', 'Pill style'])
   })
 
 })

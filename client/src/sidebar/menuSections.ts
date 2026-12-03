@@ -2,8 +2,9 @@ import { createElement, type ReactNode } from 'react'
 import { SAME_WORD, type UnitText } from '../vault/unitWord'
 import { keyHint, type HotkeyOverrides } from '@shared/hotkeyBindings'
 import type { FileClipState } from '@shared/types'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { countItems, countKinds, type NoticeKind, type NoticeType } from '../lib/notice'
-import { CopyIcon, EyeIcon, FolderIcon, HeartIcon, IsolateIcon, NewTabIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
+import { CopyIcon, EyeIcon, FolderIcon, HeartIcon, IsolateIcon, LinkIcon, NewTabIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
 import { isMenuIconVisible } from '../views/view/menuIconsStore'
 import type { CreateKind } from './createEntry'
 import { NewKindIcon } from './FileIcon'
@@ -450,6 +451,24 @@ const copyPath: Leaf = (t, h) => {
   }
 }
 
+/**
+ * "Copy link" (YAZ-6786 D5A) — portable shareable Docs link for the row or vault root, beside "Copy path".
+ * The hint is App's `copyLink` chord (`⌥⇧⌘C` unless customized, omitted with "No key").
+ */
+const copyLink: Leaf = (t, h) => {
+  const path = t.copyPath
+  if (path === null) return null
+  return {
+    id: 'copy-link',
+    label: 'Copy link',
+    icon: createElement(LinkIcon),
+    hint: keyHint('copyLink', t.hotkeys),
+    onSelect: () => {
+      void copyDocsLink({ path }, h.onNotice)
+    },
+  }
+}
+
 // ---- (3) Create: births BESIDE the right-clicked row — they target a DIRECTORY, never the row.
 // Three parents, each with a default (YAZ-3085 D1, D3): a click makes the everyday kind, and the
 // flyout holds it again with its dated twin — one hover away now, which replaces YAZ-2249
@@ -767,7 +786,7 @@ const clearClosed: Leaf = (t, h) => (t.forgetClosed === null ? null : { id: 'cle
 
 const CLOSED_GROUP: readonly Item[] = [forgetClosed, clearClosed]
 const OPEN_GROUP: readonly Item[] = [showInSidebar, open, openInNewTabs, openInNewWindow]
-const CLIPBOARD_GROUP: readonly Item[] = [cut, copy, paste, copyPaths, copyPath]
+const CLIPBOARD_GROUP: readonly Item[] = [cut, copy, paste, copyPaths, copyPath, copyLink]
 const CREATE_GROUP: readonly Item[] = [newPageMenu, newCard, newDrawingMenu, newFolderMenu]
 const ROW_GROUP: readonly Item[] = [reviewFolder, reviewPage, rename, changeIcon]
 const OPEN_IN_GROUP: readonly Item[] = [focus, toggleFavorite, hideOthers, addShortcut, openAlone, openIn, addVault]

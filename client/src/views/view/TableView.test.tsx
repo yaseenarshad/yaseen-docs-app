@@ -483,7 +483,7 @@ describe('table-row context menu (YAZ-1053)', () => {
     expect(q<HTMLElement>(el, '.ctx-menu').style.top).toBe('42px')
     // One order (YAZ-3746 13AW): the ways to open, "Open in ›" holding the rarer ones; the clipboard (13AI); Fill ›; the
     // row edits; the view (Filter ›, the freeze; Unfreeze rows only while rows are frozen); the page's Copy path last.
-    expect(menuItems(el).map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path'])
+    expect(menuItems(el).map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path', 'Copy link'])
     expect(openIn(el, 'Right panel')).toBeDefined()
     expect(itemNamed(el, 'Reveal in Finder')).toBeDefined()
     expect(onOpenFile).not.toHaveBeenCalled()
@@ -593,7 +593,7 @@ describe('table-row context menu (YAZ-1053)', () => {
     const event = rightClick(checkbox)
 
     expect(event.defaultPrevented).toBe(true)
-    expect(menuItems(el).map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path'])
+    expect(menuItems(el).map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path', 'Copy link'])
   })
 
   it('targets the rendered record when file.name is hidden, grouped, or windowed', () => {
@@ -1065,7 +1065,7 @@ describe('hover preview in folder views (YAZ-3403, YAZ-3743)', () => {
     act(() => void cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })))
     rightClick(cell)
     expect(pagePanel()).toBeNull()
-    expect([...el.querySelectorAll('.ctx-menu [role="menuitem"]')].map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path'])
+    expect([...el.querySelectorAll('.ctx-menu [role="menuitem"]')].map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path', 'Copy link'])
     click([...el.querySelectorAll<HTMLButtonElement>('.ctx-menu [role="menuitem"]')].find((item) => item.textContent === 'Open in new tab')!)
     expect(openBackground).toHaveBeenCalledExactlyOnceWith('/vault/Content Pillars/1. Agentic Agency/Agentic Agency.md')
   })

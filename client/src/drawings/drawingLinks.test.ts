@@ -7,8 +7,9 @@ import type { IndexRecord } from '@shared/types'
 import { linkMenuRows, type LinkMenu } from '../editor/linkMenu'
 import { wikilinkFollower } from '../editor/wikilink/wikilinkClick'
 import { linkMenuOf } from '../editor/wikilink/wikilinkMenu'
+import { createWikilinkCandidateSource } from '../editor/wikilink/wikilinkPicker'
 import { createWikilinkResolveSource } from '../editor/wikilink/wikilinkPlugin'
-import { drawingHostLinks, drawingLinkLook, linkVault, mountDrawingVault, openShapeLink, windowFollow, windowLinkLook, type DrawingLinkDeps, type DrawingLinkHit } from './drawingLinks'
+import { drawingHostLinks, drawingLinkLook, drawingPasteLink, linkVault, mountDrawingVault, openShapeLink, windowFollow, windowLinkLook, type DrawingLinkDeps, type DrawingLinkHit } from './drawingLinks'
 
 const ID = 'k3m9x2pq7abc'
 const GONE = 'zzzzzzzzzzz9'
@@ -129,7 +130,7 @@ describe('the gestures on a pill', () => {
   it("the menu is the page's one link menu", () => {
     const { source, nav, follow } = setup()
     const labels = (menu: LinkMenu) => linkMenuRows(menu).map((row) => row.label)
-    expect(labels(linkMenuOf(ID, source, nav, follow, undefined, undefined, undefined, undefined))).toEqual([`ID: ${ID}`, 'Open', 'Open in new tab', 'Copy name and ID', 'Copy ID', 'Copy path'])
+    expect(labels(linkMenuOf(ID, source, nav, follow, undefined, undefined, undefined, undefined))).toEqual([`ID: ${ID}`, 'Open', 'Open in new tab', 'Copy name and ID', 'Copy ID', 'Copy path', 'Copy link'])
   })
 })
 
@@ -232,5 +233,31 @@ describe('two vaults in one window', () => {
     expect(own).toHaveBeenCalledWith('BBB-1', 'thisTab')
     follow('Nowhere', 'thisTab')
     expect(own).toHaveBeenLastCalledWith('Nowhere', 'thisTab')
+  })
+})
+
+describe('portable Docs links on Excalidraw boards (YAZ-6786 W1)', () => {
+  it('drawingPasteLink converts a same-vault Docs URL to [[ID]] and leaves closed-vault Docs URLs as null', () => {
+    const candidates = createWikilinkCandidateSource()
+    candidates.update([{ name: 'Plan', insert: ID, label: 'Plan', path: '/vault/Plan.md' }])
+    expect(drawingPasteLink(`https://docs.yaseenarshad.com/open#r=org/vault&id=${ID}`, '/vault', '/vault/Board.excalidraw', candidates)).toBe(`[[${ID}]]`)
+    expect(drawingPasteLink('https://docs.yaseenarshad.com/open#r=org/closed&id=CLS-9', '/vault', '/vault/Board.excalidraw', candidates)).toBeNull()
+  })
+
+  it('openShapeLink resolves same-vault Docs URLs in-app and routes cross-vault Docs URLs via link.openDocsUrl', () => {
+    const { follow, nav, source } = setup()
+    expect(openShapeLink(`https://docs.yaseenarshad.com/open#r=org/vault&id=${ID}`, press(), { source, follow, nav })).toBe(true)
+    expect(nav.openCurrent).toHaveBeenLastCalledWith('/vault/Projects/Road Map.md')
+
+    const openDocsUrl = vi.fn().mockResolvedValue(undefined)
+    const prev = (window as unknown as { yaseenDocs?: unknown }).yaseenDocs
+    ;(window as unknown as { yaseenDocs: unknown }).yaseenDocs = { link: { openDocsUrl } }
+    try {
+      const otherUrl = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-9'
+      expect(openShapeLink(otherUrl, press(), { source, follow, nav })).toBe(true)
+      expect(openDocsUrl).toHaveBeenCalledExactlyOnceWith(otherUrl)
+    } finally {
+      ;(window as unknown as { yaseenDocs?: unknown }).yaseenDocs = prev
+    }
   })
 })

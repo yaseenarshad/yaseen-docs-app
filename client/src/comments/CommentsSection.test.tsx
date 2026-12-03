@@ -720,6 +720,16 @@ describe('CommentsSection — links and stale edits', () => {
     expect(openLink).toHaveBeenCalledWith({ href: 'https://example.com', sourcePath: PATH })
   })
 
+  it('YAZ-6786: clicking a Docs link on line 1 of a titleless comment (.comments__summary) calls openLink and preventDefault', () => {
+    const docsUrl = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-12'
+    const el = mount(page(`  - id: aaaaaaaa\n    n: 1\n    at: 2026-09-11T18:22:31Z\n    body: "See [Runbook](${docsUrl})"\n`))
+    const a = must(q<HTMLAnchorElement>(el, '.comments__summary a'), 'the summary link')
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true })
+    act(() => void a.dispatchEvent(ev))
+    expect(ev.defaultPrevented).toBe(true)
+    expect(openLink).toHaveBeenCalledWith({ href: docsUrl, sourcePath: PATH })
+  })
+
   it('Save refuses when the comment changed on disk underneath: one alert line, no write, the edit seat stays open', async () => {
     const el = mount(LONE)
     const article = articles(el)[0]

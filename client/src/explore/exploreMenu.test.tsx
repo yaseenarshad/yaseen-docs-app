@@ -93,7 +93,7 @@ describe('exploreInlineSections (YAZ-6470 #5)', () => {
     const sections = exploreInlineSections({ kind: 'drawing', page: '/v/Architecture.md', index: 0, name: 'Auth Flow' }, doors)
     const labels = flatItems(sections).map((i) => (i.kind === undefined ? i.label : ''))
 
-    expect(labels).toEqual(['Open in Explore', 'Show in page', 'Open in new tab', 'Open in new window', 'Copy path', 'Open in'])
+    expect(labels).toEqual(['Open in Explore', 'Show in page', 'Open in new tab', 'Open in new window', 'Copy path', 'Copy link', 'Open in'])
     expect(labels).not.toContain('Rename file')
 
     findAction(sections, 'Open in Explore').onSelect()
@@ -131,7 +131,7 @@ describe('exploreInlineSections (YAZ-6470 #5)', () => {
     const sections = exploreInlineSections({ kind: 'card', page: '/v/Architecture.md', id: 'YAZ-42', index: 0, name: 'OAuth Card' }, doors)
     const labels = flatItems(sections).map((i) => (i.kind === undefined ? i.label : ''))
 
-    expect(labels).toEqual(['Open in Explore', 'Open card', 'Open in new tab', 'Open in new window', 'Copy path', 'Copy card ID', 'Copy card link', 'Open in'])
+    expect(labels).toEqual(['Open in Explore', 'Open card', 'Open in new tab', 'Open in new window', 'Copy path', 'Copy card ID', 'Copy card link', 'Copy web link', 'Open in'])
     expect(labels).not.toContain('Rename file')
 
     findAction(sections, 'Open in Explore').onSelect()
@@ -193,7 +193,7 @@ describe('explorePageSections (YAZ-6550)', () => {
     })
     expect(sections.map((group) => group.map((i) => i.label))).toEqual([
       ['Open in new tab', 'Open in new window', 'Open in mini window'],
-      ['Show in sidebar', 'Copy path'],
+      ['Show in sidebar', 'Copy path', 'Copy link'],
       ['Rename file'],
       ['Add to focus', 'Remove from favorites', 'Reveal in Finder', 'Open in VS Code'],
     ])

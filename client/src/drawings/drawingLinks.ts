@@ -19,8 +19,10 @@
  */
 import { fileKind } from '@shared/fileKind'
 import { gestureAction, type MouseMods } from '@shared/keys'
+import { docsLinkVaultLabel, parseDocsLink } from '@shared/links'
 import { basename, rootOfPath } from '@shared/types'
-import { linkFor, pastedPath } from '../editor/pathPaste'
+import { api } from '../api'
+import { linkFor, pastedPath, resolveDocsLinkInVault } from '../editor/pathPaste'
 import type { WikilinkCandidateSource } from '../editor/wikilink/wikilinkPicker'
 import { linkClickAction } from '../editor/linkGesture'
 import { openerOf, type LinkFollow, type WikilinkNav } from '../editor/wikilink/wikilinkClick'
@@ -285,6 +287,22 @@ export function drawingHostLinks(deps: () => DrawingLinkDeps) {
  */
 export function drawingPasteLink(text: string, root: string, boardPath: string, candidates: WikilinkCandidateSource, vaultLinks?: Pick<VaultLinks, 'roots' | 'candidatesOf'> | null): string | null {
   if (text.includes('\n')) return null
+  const docs = parseDocsLink(text.trim())
+  if (docs !== null) {
+    if (docs.item.drawingIndex !== undefined || docs.item.line !== undefined) return null
+    const own = resolveDocsLinkInVault(docs, root, candidates.candidates)
+    if (own !== null) return `[[${own.insert}]]`
+    if (vaultLinks != null) {
+      for (const otherRoot of vaultLinks.roots) {
+        if (otherRoot === root) continue
+        const other = vaultLinks.candidatesOf(`${otherRoot.replace(/\/+$/, '')}/_`)
+        if (other == null) continue
+        const found = resolveDocsLinkInVault(docs, otherRoot, other.candidates)
+        if (found !== null) return `[[${found.insert}]]`
+      }
+    }
+    return null
+  }
   const path = pastedPath(text)
   if (path === null) return null
   const otherRoot = vaultLinks == null ? null : rootOfPath(vaultLinks.roots, path)
@@ -314,9 +332,47 @@ const WHOLE_LINK = /^\[\[([^[\]]+)\]\]$/
  */
 export function openShapeLink(link: string, event: MouseMods, deps: Pick<DrawingLinkDeps, 'source' | 'follow' | 'nav'>): boolean {
   const text = link.trim()
-  if (/^(https?|mailto):/i.test(text)) return false
   const { source, nav, follow } = deps
   const where = gestureAction('links', event, nav.hotkeys?.()) ?? 'thisTab'
+  const docs = parseDocsLink(text)
+  if (docs !== null) {
+    if (docs.item.drawingIndex === undefined && docs.item.line === undefined) {
+      if (docs.item.kind === 'id') {
+        const local = source.resolve?.(docs.item.id) ?? null
+        if (local !== null) {
+          openerOf(nav, where)(local)
+          return true
+        }
+        const other = linkVault(docs.item.id)
+        const otherPath = other === undefined ? null : linkPath(docs.item.id, other.source, other.viewOnly)
+        if (otherPath !== null) {
+          openerOf(nav, where)(otherPath)
+          return true
+        }
+      } else if (docs.item.kind === 'path' && docsLinkVaultLabel(docs).toLowerCase() === basename(nav.root).toLowerCase()) {
+        const cleanRoot = nav.root.replace(/\/+$/, '')
+        const candidate = `${cleanRoot}/${docs.item.relPath}`
+        const resolved = source.resolve?.(docs.item.relPath) ?? source.resolve?.(docs.item.relPath.replace(/\.md$/i, '')) ?? null
+        if (resolved !== null) {
+          openerOf(nav, where)(resolved)
+          return true
+        }
+        if (fileKind(basename(candidate)) !== null) {
+          openerOf(nav, where)(candidate)
+          return true
+        }
+      }
+    }
+    const openInApp =
+      typeof window !== 'undefined' && typeof window.yaseenDocs?.link?.openDocsUrl === 'function'
+        ? api.link.openDocsUrl(text)
+        : api.shell.openLink({ href: text })
+    void Promise.resolve(openInApp).catch((err: unknown) => {
+      nav.onNotice(`Could not open link: ${err instanceof Error ? err.message : String(err)}`)
+    })
+    return true
+  }
+  if (/^(https?|mailto):/i.test(text)) return false
   const whole = WHOLE_LINK.exec(text)
   if (whole !== null) {
     follow(whole[1]!, where)

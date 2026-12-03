@@ -170,6 +170,7 @@ export function cardEmbedMenuDoors(o: {
     path: card.path,
     upNext: true,
     copyId: card.id,
+    copyWebLink: true,
     reset: true,
     unit: pathUnit(card.path),
     change: (change) => void changeCardLine(card.path, card.id, change, card.index).catch(failed),

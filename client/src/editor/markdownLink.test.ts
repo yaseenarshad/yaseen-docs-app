@@ -144,20 +144,59 @@ describe('the gestures of Settings › Hotkeys, read at the click (YAZ-3936)', (
   })
 })
 
-describe('a link into a vault this window does not show (YAZ-3609 D21)', () => {
-  it('asks the host to add the vault, and never sends the link to the OS; ⌘ asks for a background tab', async () => {
-    const elsewhere = vi.fn(() => true)
-    const { nav, root } = await mount('[Old](../Archive/old.md)\n', { inApp: () => null, elsewhere })
+describe('a link outside this window routes through nav.open (YAZ-6786 D3)', () => {
+  it('sends legacy cross-vault and outside-window links directly to nav.open (no legacy elsewhere/askToAdd)', async () => {
+    const { nav, root } = await mount('[Old](../Archive/old.md) and [Elsewhere](/tmp/x.md)\n', { inApp: () => null })
+    const anchors = Array.from(root.querySelectorAll('a'))
+    mouse(anchors[0]!, 'mousedown', OPEN)
+    mouse(anchors[1]!, 'mousedown', OPEN)
+    expect(nav.open).toHaveBeenNthCalledWith(1, '../Archive/old.md')
+    expect(nav.open).toHaveBeenNthCalledWith(2, '/tmp/x.md')
+  })
+})
+
+describe('first-class portable Docs link pills (YAZ-6786 D6, W2)', () => {
+  const OPS_URL = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-12'
+
+  it('renders a closed-vault Docs link as a Docs pill with doc icon and vault badge even without nav.vaultPath (Explore parity W2)', async () => {
+    const { nav, root } = await mount(`See [Runbook](${OPS_URL}) now\n`, { inApp: () => null })
+    const pill = root.querySelector<HTMLElement>('.link-pill--docs')
+    expect(pill).not.toBeNull()
+    expect(pill?.textContent).toBe('Runbook')
+    expect(pill?.classList.contains('file-icon')).toBe(true)
+    expect(root.querySelector('.link-pill__vault')?.textContent).toBe('ops')
     mouse(anchorOf(root), 'mousedown', OPEN)
+    expect(nav.open).toHaveBeenCalledExactlyOnceWith(OPS_URL)
+  })
+
+  it('resolves a same-window Docs link via inApp so openPath handles clicks and Cmd-clicks', async () => {
+    const openPath = vi.fn()
+    const { nav, root } = await mount(`See [Runbook](${OPS_URL}) now\n`, {
+      inApp: (href) => (href === OPS_URL ? '/ops/runbook.md' : null),
+      openPath,
+    })
+    expect(root.querySelector('.link-pill')).not.toBeNull()
     mouse(anchorOf(root), 'mousedown', BEHIND)
-    expect(elsewhere.mock.calls).toEqual([['../Archive/old.md', false], ['../Archive/old.md', true]])
+    expect(openPath).toHaveBeenCalledExactlyOnceWith('/ops/runbook.md', 'backgroundTab')
     expect(nav.open).not.toHaveBeenCalled()
   })
 
-  it('V4 a file in no vault the app knows still goes to the OS', async () => {
-    const { nav, root } = await mount('[Elsewhere](/tmp/x.md)\n', { inApp: () => null, elsewhere: () => false })
-    mouse(anchorOf(root), 'mousedown', OPEN)
-    expect(nav.open).toHaveBeenCalledWith('/tmp/x.md')
+  it('right-clicking a closed-vault Docs pill shows safe menu rows only (no local sidebar/path/list rows)', async () => {
+    const { nav, root } = await mount(`See [Runbook](${OPS_URL}) now\n`, {
+      inApp: () => null,
+      showInSidebar: vi.fn(),
+      openNewWindow: vi.fn(),
+      reveal: vi.fn(),
+      listState: () => ({ focus: false, favorite: false }),
+      toggleFocus: vi.fn(),
+      toggleFavorite: vi.fn(),
+    })
+    mouse(anchorOf(root), 'contextmenu', { button: 2, clientX: 10, clientY: 10 })
+    const labels = Array.from(root.querySelectorAll<HTMLButtonElement>('.ctx-menu--editor .ctx-menu__item')).map((b) => b.textContent)
+    expect(labels).toEqual(['Open', 'Copy link', 'Pill style', 'Edit link', 'Remove link'])
+    const copyRow = Array.from(root.querySelectorAll<HTMLButtonElement>('.ctx-menu--editor .ctx-menu__item')).find((b) => b.textContent === 'Copy link')!
+    copyRow.click()
+    expect(nav.copy).toHaveBeenCalledWith(OPS_URL)
   })
 })
 
@@ -346,7 +385,7 @@ describe('right-click menu', () => {
     })
     mouse(anchorOf(root), 'contextmenu', { button: 2 })
     // No App doors here: of the place rows only Copy path (YAZ-3740; with the doors: `linkMenu.test.ts`).
-    expect(rowsOf(view).map((row) => row.textContent)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Pill style', 'Edit alias', 'Edit link', 'Remove link'])
+    expect(rowsOf(view).map((row) => row.textContent)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link', 'Pill style', 'Edit alias', 'Edit link', 'Remove link'])
     expect(rowsOf(view).some((row) => row.disabled)).toBe(false)
     rowNamed(view, 'Open in new tab').click()
     mouse(anchorOf(root), 'contextmenu', { button: 2 })

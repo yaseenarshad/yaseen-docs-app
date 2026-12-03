@@ -824,7 +824,7 @@ describe('TabOverview', () => {
     expect(props.onCloseTabs).not.toHaveBeenCalled()
     rightClick(theirs[0])
     // ONE menu for every card (D31): "Go to tab", the strip's own items, "Close tab".
-    expect(menuItems(el)).toEqual(['Go to tab', 'Move to new window', 'Duplicate tab', 'Move to', 'Show in sidebar', 'Copy path', 'Set display name', 'Reveal in Finder', 'Open in VS Code', 'Close tab'])
+    expect(menuItems(el)).toEqual(['Go to tab', 'Move to new window', 'Duplicate tab', 'Move to', 'Show in sidebar', 'Copy path', 'Copy link', 'Set display name', 'Reveal in Finder', 'Open in VS Code', 'Close tab'])
     act(() => menuItem(el, 'Close tab')?.click())
     expect(api.window.closeTabs).toHaveBeenLastCalledWith('w2', [{ path: '/w/y.md', copy: 0 }])
 
@@ -1244,7 +1244,7 @@ describe('TabOverview', () => {
     const { el, props } = await mount()
     rightClick(page(el, '/v/a.md'))
     // `TabMenu`, the one the strip's tabs open: the same items in the same order.
-    expect(menuItems(el)).toEqual(['Go to tab', 'Move to new window', 'Move to', 'Show in sidebar', 'Copy path', 'Reveal in Finder', 'Open in VS Code', 'Close tab'])
+    expect(menuItems(el)).toEqual(['Go to tab', 'Move to new window', 'Move to', 'Show in sidebar', 'Copy path', 'Copy link', 'Reveal in Finder', 'Open in VS Code', 'Close tab'])
     key(el, 'Escape')
     expect(el.querySelector('.ctx-menu')).toBeNull()
     expect(props.onDismiss).not.toHaveBeenCalled()
@@ -1255,7 +1255,7 @@ describe('TabOverview', () => {
     expect(el.querySelector('.ctx-menu')).toBeNull()
 
     rightClick(island(el, 'Projects').querySelector('.taboverview__island-head'))
-    expect(menuItems(el)).toEqual(['Show in sidebar', 'Copy path', 'Tidy up this group', 'Close 3 tabs'])
+    expect(menuItems(el)).toEqual(['Show in sidebar', 'Copy path', 'Copy link', 'Tidy up this group', 'Close 3 tabs'])
     expect(el.querySelector('.ctx-menu')?.classList.contains('ctx-menu--glyphs')).toBe(true)
     expect(menuItem(el, 'Show in sidebar')?.querySelector('svg')).not.toBeNull()
     act(() => menuItem(el, 'Show in sidebar')?.click())
@@ -1266,13 +1266,12 @@ describe('TabOverview', () => {
 
     // A vault's top level: with two or more vaults its row in the sidebar is the vault's; with one there is no such row, and no item.
     rightClick(island(el, 'Work').querySelector('.taboverview__island-head'))
-    expect(menuItems(el)).toEqual(['Show in sidebar', 'Copy path', 'Tidy up this group', 'Close 1 tab'])
-    // YAZ-6567: Show in sidebar icon and ctx-menu--glyphs drop cleanly when showInSidebar is 'none'.
+    expect(menuItems(el)).toEqual(['Show in sidebar', 'Copy path', 'Copy link', 'Tidy up this group', 'Close 1 tab'])
+    // YAZ-6567: Show in sidebar icon drops cleanly when showInSidebar is 'none'.
     try {
       expect(el.querySelector('.ctx-menu')?.classList.contains('ctx-menu--glyphs')).toBe(true)
       expect(menuItem(el, 'Show in sidebar')?.querySelector('svg')).not.toBeNull()
       act(() => applyMenuIcons({ showInSidebar: 'none' }))
-      expect(el.querySelector('.ctx-menu')?.classList.contains('ctx-menu--glyphs')).toBe(false)
       expect(menuItem(el, 'Show in sidebar')?.querySelector('svg')).toBeNull()
       act(() => resetMenuIconsForTest())
     } finally {
@@ -1284,8 +1283,7 @@ describe('TabOverview', () => {
     container?.remove()
     const one = await mount({ roots: ['/v'], vaultNames: ['Pages'], tabs: ['/v/a.md'] })
     rightClick(island(one.el, 'Pages').querySelector('.taboverview__island-head'))
-    expect(menuItems(one.el)).toEqual(['Copy path', 'Tidy up this group', 'Close 1 tab'])
-    expect(one.el.querySelector('.ctx-menu')?.classList.contains('ctx-menu--glyphs')).toBe(false)
+    expect(menuItems(one.el)).toEqual(['Copy path', 'Copy link', 'Tidy up this group', 'Close 1 tab'])
   })
 
   it('YAZ-2940 D5, S5: a page\'s menu has "Duplicate tab" right after "Move to new window"; a click copies that tab by id and leaves the board open', async () => {

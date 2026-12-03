@@ -2,9 +2,10 @@ import { Fragment, useContext, useState, type ReactNode } from 'react'
 import { diskPathOf, parseInlineRef } from '@shared/inlineRef'
 import { useUnit } from '../../vault/unitWord'
 import { FlyoutParent, MenuFlyout, useFlyout } from '../../components/Flyout'
+import { copyDocsLink } from '../../lib/copyDocsLink'
 import { resolveInlineCopyPath } from '../../lib/inlinePath'
 import { PageActions } from '../../lib/pageActions'
-import { CopyIcon, EyeIcon, HeartIcon, NewTabIcon, NewWindowIcon } from './icons'
+import { CopyIcon, EyeIcon, HeartIcon, LinkIcon, NewTabIcon, NewWindowIcon } from './icons'
 import { isMenuIconVisible, useMenuIcons } from './menuIconsStore'
 import { FileIcon } from '../../sidebar/FileIcon'
 import { api, BridgeRequestError } from '../../api'
@@ -96,6 +97,16 @@ export function PageContextMenu({ x, y, path, title, onOpen, onOpenRight, onOpen
     void navigator.clipboard.writeText(`[[${inlineRef.id}]]`).catch((error: unknown) => {
       onNotice?.(`Can't copy card link: ${error instanceof Error ? error.message : String(error)}`)
     })
+  }
+  const copyWebLink = (): void => {
+    void copyDocsLink(
+      {
+        path: page,
+        ...(inlineRef?.kind === 'card' ? { cardId: inlineRef.id } : {}),
+        ...(inlineRef?.kind === 'drawing' ? { drawingIndex: inlineRef.index } : {}),
+      },
+      (message) => onNotice?.(message),
+    )
   }
 
   // YAZ-3746 13AW, after the sidebar's and the tab's menus: the ways to open first, the rarer ones folded into
@@ -247,8 +258,9 @@ export function PageContextMenu({ x, y, path, title, onOpen, onOpenRight, onOpen
       ? [
           item(<span className="ctx-menu__label"><CopyIcon />Copy card ID</span>, copyCardId, inlineRef.id),
           item(<span className="ctx-menu__label"><CopyIcon />Copy card link</span>, copyCardLink),
+          item(<span className="ctx-menu__label"><LinkIcon />Copy web link</span>, copyWebLink),
         ]
-      : []),
+      : [item(<span className="ctx-menu__label"><LinkIcon />Copy link</span>, copyWebLink)]),
     ...shortcutItems(),
     ...trayItems(),
   ]

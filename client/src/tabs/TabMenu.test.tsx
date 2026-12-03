@@ -42,7 +42,7 @@ describe('TabMenu (YAZ-2949 D6)', () => {
   it('S26: four groups in the sidebar menu\'s order; "Reset to page name" only on a named tab', () => {
     expect(groups(mount(all()))).toEqual([
       ['Move to new window', 'Duplicate tab', 'Move to'],
-      ['Show in sidebar', 'Copy path'],
+      ['Show in sidebar', 'Copy path', 'Copy link'],
       ['Set display name'],
       ['Reveal in Finder', 'Open in VS Code'],
     ])
@@ -52,7 +52,7 @@ describe('TabMenu (YAZ-2949 D6)', () => {
 
   it('S27-S29: a group with nothing in it draws no group — a tab with no rename and no move doors keeps two', () => {
     const el = mount({ menu: at(), label: 'A', onClose: vi.fn() })
-    expect(groups(el)).toEqual([['Show in sidebar', 'Copy path'], ['Reveal in Finder', 'Open in VS Code']])
+    expect(groups(el)).toEqual([['Show in sidebar', 'Copy path', 'Copy link'], ['Reveal in Finder', 'Open in VS Code']])
   })
 
   it('D3: "Set display name" and "Reset to page name" call their doors with the tab\'s id, and the menu closes', () => {
@@ -74,7 +74,7 @@ describe('TabMenu "Rename file" (YAZ-4248)', () => {
     let el = mount(props)
     expect(groups(el)).toEqual([
       ['Move to new window', 'Duplicate tab', 'Move to'],
-      ['Show in sidebar', 'Copy path'],
+      ['Show in sidebar', 'Copy path', 'Copy link'],
       ['Set display name'],
       ['Rename file'],
       ['Reveal in Finder', 'Open in VS Code'],
@@ -139,7 +139,7 @@ describe('TabMenu Focus and Favorites (YAZ-3264 D2)', () => {
     const rendered = groups(mount(lists()))
     expect(rendered).toEqual([
       ['Move to new window', 'Duplicate tab', 'Move to'],
-      ['Show in sidebar', 'Copy path'],
+      ['Show in sidebar', 'Copy path', 'Copy link'],
       ['Set display name'],
       ['Add to focus', 'Add to favorites', 'Reveal in Finder', 'Open in VS Code'],
     ])
@@ -150,7 +150,7 @@ describe('TabMenu Focus and Favorites (YAZ-3264 D2)', () => {
   it('D6 / YAZ-6567: customizable and fixed glyphs appear on their rows; "Set display name" and other rows have none', () => {
     const el = mount(lists())
     const withGlyph = [...el.querySelectorAll('.ctx-menu__item')].filter((b) => b.querySelector('svg') !== null).map((b) => b.textContent)
-    expect(withGlyph).toEqual(['Move to new window', 'Duplicate tab', 'Show in sidebar', 'Copy path', 'Add to focus', 'Add to favorites'])
+    expect(withGlyph).toEqual(['Move to new window', 'Duplicate tab', 'Show in sidebar', 'Copy path', 'Copy link', 'Add to focus', 'Add to favorites'])
     expect(el.querySelector('.ctx-menu')?.classList.contains('ctx-menu--glyphs')).toBe(true)
   })
 
@@ -246,5 +246,29 @@ describe('TabMenu for inline drawing tabs (YAZ-6468)', () => {
 
     resolveSpy.mockRestore()
     landSpy.mockRestore()
+  })
+
+  it('YAZ-6786 W4: Copy path reports clipboard failures via onNotice, and Copy link copies a Docs link', async () => {
+    const onNotice = vi.fn()
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+
+    let el = mount(all({ onNotice }))
+    await act(async () => {
+      item(el, 'Copy path')?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onNotice).toHaveBeenCalledWith("Can't copy path: denied")
+
+    act(() => root?.unmount())
+    el = mount(all({ onNotice }))
+    await act(async () => {
+      item(el, 'Copy link')?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenLastCalledWith('https://docs.yaseenarshad.com/open#v=v&p=a.md')
+    expect(onNotice).toHaveBeenCalledWith('Copied link')
   })
 })

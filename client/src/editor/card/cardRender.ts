@@ -38,6 +38,7 @@
 import DOMPurify from 'dompurify'
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { cardSides, hiddenCount, markHidden } from '@shared/cardText'
+import { docsLinkVaultLabel, parseDocsLink } from '@shared/links'
 import { highlightContrastToneFromStyle } from '@shared/palette'
 import type { HotkeyOverrides } from '@shared/hotkeyBindings'
 import type { GestureAction, MouseMods } from '@shared/keys'
@@ -420,6 +421,18 @@ function buildMedia(root: ParentNode, look: CardLook | undefined): void {
 function applyLook(root: ParentNode, look: CardLook | undefined): void {
   buildMedia(root, look)
   refreshCardLook(root, look)
+  // Portable Docs links in Review/Inbox cards (YAZ-6786 W2): post-DOMPurify pill class + subtle vault badge.
+  for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const target = parseDocsLink(anchor.getAttribute('href') ?? '')
+    if (target === null) continue
+    anchor.classList.add(WIKILINK_CLASS, 'link-pill', 'link-pill--docs', 'link-pill--first', 'link-pill--last')
+    if (anchor.querySelector('.link-pill__vault') === null) {
+      const badge = document.createElement('span')
+      badge.className = 'link-pill__vault'
+      badge.textContent = ` (${docsLinkVaultLabel(target)})`
+      anchor.append(badge)
+    }
+  }
   for (const img of root.querySelectorAll('img')) {
     if (img.classList.contains('card__board-img')) continue
     const src = srcOf(img)

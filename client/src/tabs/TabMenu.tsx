@@ -1,10 +1,11 @@
 import { isSupportedFile } from '@shared/fileKind'
 import { landOnInlineDrawing } from '../editor/drawing/inlineDrawingLand'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { copyText } from '../lib/copyText'
 import { resolveInlineCopyPath } from '../lib/inlinePath'
 import { osVerbs } from '../lib/osVerbs'
 import { ContextMenu } from '../sidebar/ContextMenu'
-import { CopyIcon, DuplicateTabIcon, EyeIcon, HeartIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
+import { CopyIcon, DuplicateTabIcon, EyeIcon, HeartIcon, LinkIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
 import { isMenuIconVisible, useMenuIcons } from '../views/view/menuIconsStore'
 import { focusPlaces, scopeGroup, type MenuAction, type MenuSection } from '../sidebar/menuSections'
 import type { ListState } from '../lists/useVaultListsHere'
@@ -137,7 +138,18 @@ export function TabMenu({ menu, label, onClose, onMoveToRight, moveTargets = [],
             })
             return
           }
-          void navigator.clipboard.writeText(menu.path)
+          copyText(menu.path, 'path', (message) => onNotice?.(message))
+        },
+      },
+      {
+        id: 'copy-link',
+        label: 'Copy link',
+        icon: <LinkIcon />,
+        onSelect: () => {
+          void copyDocsLink(
+            { path: menu.path, ...(inlineDrawingIndex !== undefined ? { drawingIndex: inlineDrawingIndex } : {}) },
+            (message) => onNotice?.(message),
+          )
         },
       },
     ],

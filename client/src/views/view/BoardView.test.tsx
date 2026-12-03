@@ -527,7 +527,7 @@ describe('Board-card page context menu (YAZ-1243)', () => {
     expect(q<HTMLElement>(el, '.ctx-menu').style.top).toBe('42px')
     // YAZ-3746 13BO CM1, CM2: a card's menu is the table row's — Open first, then "New card below" before the page group.
     // "Card style ›" is the card's own (YAZ-4906, YAZ-4834 P5).
-    expect(mainItems(el)).toEqual(['Open', 'Open in new tab', 'Open in', 'New card below', 'Card style', 'Copy path'])
+    expect(mainItems(el)).toEqual(['Open', 'Open in new tab', 'Open in', 'New card below', 'Card style', 'Copy path', 'Copy link'])
     click(itemNamed(el, 'Open in')!)
     expect(menuItems(el).filter((item) => item.closest('.ctx-menu__sub') !== null).map((item) => item.textContent)).toEqual(['Right panel', 'Reveal in Finder'])
     expect(onOpenFile).not.toHaveBeenCalled()

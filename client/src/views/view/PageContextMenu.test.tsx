@@ -41,7 +41,7 @@ it('exports reusable page actions through PageContextMenu', () => {
   })
 
   // The ways to open first; the rarer ones fold into "Open in ›", the right panel first there (YAZ-3746 13AW, 13AZ).
-  expect(mainItems(host)).toEqual(['Open in new tab', 'Open in', 'Copy path'])
+  expect(mainItems(host)).toEqual(['Open in new tab', 'Open in', 'Copy path', 'Copy link'])
   const flyout = openIn(host)
   expect(flyout.map((item) => item.textContent)).toEqual(['Right panel', 'Reveal in Finder'])
   act(() => flyout[0].click())
@@ -54,7 +54,7 @@ it('exports reusable page actions through PageContextMenu', () => {
       <PageContextMenu x={12} y={34} path="/vault/page.md" title="page" onOpenBackground={onOpenBackground} onClose={onClose} />,
     )
   })
-  expect(mainItems(host)).toEqual(['Open in new tab', 'Open in', 'Copy path'])
+  expect(mainItems(host)).toEqual(['Open in new tab', 'Open in', 'Copy path', 'Copy link'])
   expect(openIn(host).map((item) => item.textContent)).toEqual(['Reveal in Finder']) // no right panel handed: none offered
   act(() => (host.querySelector('[role="menuitem"]') as HTMLButtonElement).click())
   expect(onOpenBackground).toHaveBeenCalledExactlyOnceWith('/vault/page.md')
@@ -72,7 +72,7 @@ it('"Open" leads the menu of a surface that hands one: it opens the page in the 
   const onClose = vi.fn()
   act(() => root.render(<PageContextMenu x={12} y={34} path="/vault/page.md" title="page" onOpen={onOpen} onOpenBackground={vi.fn()} onClose={onClose} />))
   const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-  expect(items.map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy path'])
+  expect(items.map((item) => item.textContent)).toEqual(['Open', 'Open in new tab', 'Open in', 'Copy path', 'Copy link'])
   act(() => items[0].click())
   expect(onOpen).toHaveBeenCalledExactlyOnceWith('/vault/page.md')
   expect(onClose).toHaveBeenCalledOnce()
@@ -97,7 +97,7 @@ it('`danger` is the LAST group, after the surface\'s own groups (YAZ-4608 C8)', 
   act(() => root.render(<PageContextMenu x={12} y={34} path="/vault/page.md" title="page" onOpenBackground={vi.fn()} onClose={vi.fn()} extra={extra} danger={danger} />))
   const groups = [...host.querySelectorAll('.ctx-menu__group')].map((g) => [...g.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent))
   // The open group, the surface's group, the page's own group (Copy path, YAZ-3746 13AW), then the destructive one.
-  expect(groups).toEqual([['Open in new tab', 'Open in'], ['Fill cell'], ['Copy path'], ['Delete page…']])
+  expect(groups).toEqual([['Open in new tab', 'Open in'], ['Fill cell'], ['Copy path', 'Copy link'], ['Delete page…']])
   act(() => root.unmount())
   host.remove()
 })
@@ -229,7 +229,7 @@ it('handles inline card rows safely: resolves <page>:<line> on Copy path, target
   try {
     renderMenu()
     const items = mainItems(host)
-    expect(items).toEqual(['Open', 'Open in new window', 'Open in mini window', 'Open in', 'Copy path', 'Copy card ID', 'Copy card link'])
+    expect(items).toEqual(['Open', 'Open in new window', 'Open in mini window', 'Open in', 'Copy path', 'Copy card ID', 'Copy card link', 'Copy web link'])
     for (const forbidden of ['Add to favorites', 'Add to focus', 'Add shortcut to', 'Move to Other files', 'Delete page…']) {
       expect(items).not.toContain(forbidden)
     }
@@ -296,7 +296,7 @@ it('places Focus directly above Favorites in the page group (YAZ-6550)', () => {
       )
     })
     const items = mainItems(host)
-    expect(items).toEqual(['Open', 'Open in', 'Add to focus', 'Remove from favorites', 'Copy path'])
+    expect(items).toEqual(['Open', 'Open in', 'Add to focus', 'Remove from favorites', 'Copy path', 'Copy link'])
     expect(items.indexOf('Add to focus')).toBe(items.indexOf('Remove from favorites') - 1)
   } finally {
     act(() => root.unmount())

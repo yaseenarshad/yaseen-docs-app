@@ -21,10 +21,12 @@ import { isBoardTarget, newEmbed, newEmbedAlt } from '@shared/embedOptions'
 import { inCellOrPage } from './table/cellBlocks'
 import { cardCheckOf } from './drawing/boardEmbedScan'
 import { fileKind } from '@shared/fileKind'
-import { inVault, linkFor, nameOf, pastedPath, relativeHref, vaultHref, type PathPasteOptions } from './pathLinks'
+import { DOCS_LINK_PREFIX, parseDocsLink } from '@shared/links'
+import { api } from '../api'
+import { crossVaultDocsUrl, docsLinkFor, inVault, linkFor, nameOf, pastedPath, relativeHref, vaultHref, type PathPasteOptions } from './pathLinks'
 
 // The pure half moved to its own file (YAZ-5153), so the card screens load without the editor; its names stay here too.
-export { hrefPath, hrefTarget, linkFor, pastedPath, vaultHref, type PathPasteOptions } from './pathLinks'
+export { crossVaultDocsUrl, docsLinkFor, extractHtmlTitleHint, hrefPath, hrefTarget, linkFor, pastedPath, resolveDocsLinkInVault, vaultHref, type PathPasteOptions } from './pathLinks'
 
 export const pathPasteCtx = createSlice<PathPasteOptions | null>(null, 'mdapp-path-paste')
 
@@ -78,7 +80,9 @@ export const relativeLinks = $prose((ctx) => new Plugin({
       const href = mark?.attrs.href
       const path = typeof href === 'string' && absolute.includes(href) ? vaultHref(href, options) : null
       if (mark === undefined || path === null) return
-      tr.addMark(pos, pos + node.nodeSize, type.create({ ...mark.attrs, href: relativeHref(options.pagePath, path) }))
+      // Same-vault paths stay relative (e.g. `.zip`); cross-vault paths become portable Docs links (never `../../other-vault/`, YAZ-6786 D3).
+      const nextHref = inVault(path, options) ? relativeHref(options.pagePath, path) : crossVaultDocsUrl(path, undefined, options)
+      tr.addMark(pos, pos + node.nodeSize, type.create({ ...mark.attrs, href: nextHref }))
     })
     return tr.docChanged ? tr : null
   },
@@ -104,22 +108,68 @@ function noticeWhy(path: string, options: PathPasteOptions): void {
 /** The most lines a paste may have to be read as paths. */
 const MAX_PATHS = 500
 
-/** Pastes `text` as links when every line is a link of this vault; false leaves the paste to the text handlers. */
-export function pastePathLinks(view: EditorView, ctx: Ctx, options: PathPasteOptions, text: string): boolean {
+/**
+ * Asynchronously upgrades a synchronously-built fallback `https://docs.yaseenarshad.com/open#v=...`
+ * cross-vault link to main's canonical `r=owner/repo&id=...` URL via `api.link.copy({ buildOnly: true })`.
+ * No-op outside Electron or if the user already deleted/edited the link.
+ */
+function upgradeCrossVaultLink(view: EditorView, ctx: Ctx, targetPath: string, initialUrl: string): void {
+  if (typeof window === 'undefined' || typeof window.yaseenDocs?.link?.copy !== 'function') return
+  void api.link
+    .copy({ path: targetPath, buildOnly: true })
+    .then((built) => {
+      if (view.isDestroyed || built.url === initialUrl) return
+      const type = linkSchema.type(ctx)
+      const tr = view.state.tr
+      view.state.doc.descendants((node, pos) => {
+        if (!node.isText) return
+        const mark = type.isInSet(node.marks)
+        if (mark?.attrs.href === initialUrl) {
+          tr.addMark(pos, pos + node.nodeSize, type.create({ ...mark.attrs, href: built.url }))
+        }
+      })
+      if (tr.docChanged) view.dispatch(tr.setMeta('addToHistory', false))
+    })
+    .catch(() => undefined)
+}
+
+/** Extracts the URL from a formatted `[label](url)` Docs link when it points to `DOCS_LINK_PREFIX`. */
+function extractDocsUrl(markdown: string): string | null {
+  const m = /\]\((https:\/\/docs\.yaseenarshad\.com\/open#[^)]+)\)$/.exec(markdown)
+  return m === null ? null : m[1]!
+}
+
+/** Pastes `text` as links when every line is a link of this vault or a portable Docs link; false leaves the paste to the text handlers. */
+export function pastePathLinks(view: EditorView, ctx: Ctx, options: PathPasteOptions, text: string, html?: string): boolean {
   // Code keeps its text (P15): a `[[link]]` in code is no link.
   if (view.state.selection.$from.marks().some((mark) => mark.type.spec.code === true)) return false
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '')
   // A paste this long is no list of paths: it goes on as text, unread.
   if (lines.length > MAX_PATHS) return false
   // Several paths (D4): each one a bullet, or the whole paste stays text.
-  const links = lines.map((line) => {
+  const lineHtml = lines.length === 1 ? html : undefined
+  const resolved = lines.map((line) => {
+    const docs = docsLinkFor(line, options, lineHtml)
+    if (docs !== null) return { link: docs, path: null as string | null, isDocsUrl: true }
     const path = pastedPath(line)
-    return path === null ? null : linkFor(path, options)
+    if (path === null) return null
+    const link = linkFor(path, options)
+    return link === null ? null : { link, path, isDocsUrl: false }
   })
-  if (links.length === 0 || links.includes(null)) {
+  if (resolved.length === 0 || resolved.includes(null)) {
     const path = lines.length === 1 ? pastedPath(lines[0]!) : null
     if (path !== null) noticeWhy(path, options)
     return false
+  }
+  const items = resolved as Array<{ link: string; path: string | null; isDocsUrl: boolean }>
+  const links = items.map((it) => it.link)
+  const scheduleUpgrades = () => {
+    for (const it of items) {
+      if (!it.isDocsUrl && it.path !== null && !inVault(it.path, options)) {
+        const url = extractDocsUrl(it.link)
+        if (url !== null && url.startsWith(DOCS_LINK_PREFIX)) upgradeCrossVaultLink(view, ctx, it.path, url)
+      }
+    }
   }
   if (links.length > 1) {
     const tr = closeHistory(view.state.tr).deleteSelection()
@@ -129,6 +179,7 @@ export function pastePathLinks(view: EditorView, ctx: Ctx, options: PathPasteOpt
     const noList = $at.parent.type.name === 'heading' || Array.from({ length: $at.depth }, (_, d) => $at.node(d).type.name).includes('table_header')
     if (noList) {
       view.dispatch(tr.replaceSelection(Slice.maxOpen(ctx.get(parserCtx)(links.join(' ')).content)).setMeta('paste', true).scrollIntoView())
+      scheduleUpgrades()
       return true
     }
     const list = ctx.get(parserCtx)(links.map((link) => `- ${link}`).join('\n')).content
@@ -137,35 +188,37 @@ export function pastePathLinks(view: EditorView, ctx: Ctx, options: PathPasteOpt
     const inList = tr.selection.$from.node(-1).type.name === 'list_item'
     if (tr.selection.$from.parent.content.size > 0) tr.split(tr.selection.from, inList ? 2 : 1)
     view.dispatch(tr.replaceSelection(inList ? Slice.maxOpen(list) : new Slice(list, 0, 0)).setMeta('paste', true).scrollIntoView())
+    scheduleUpgrades()
     return true
   }
-  const link = links[0]!
-  // Pasted over words (D3): they become the link's text, `[[YAZ-12|the plan]]`, in one undo step.
+  const first = items[0]!
+  const link = first.link
+  // Pasted over words (D3): they become the link's text, `[[YAZ-12|the plan]]` or `[selected words](url)`, in one undo step.
   const { empty, from, to: end } = view.state.selection
   const words = empty ? '' : view.state.doc.textBetween(from, end)
   if (/^[^\n[\]|]+$/.test(words)) {
     const labelled = Slice.maxOpen(ctx.get(parserCtx)(link.startsWith('[[') ? link.replace(/\]\]$/, `|${words}]]`) : link.replace(/^\[(?:\\.|[^\]])*\]/, `[${words}]`)).content)
     view.dispatch(closeHistory(view.state.tr).replaceSelection(labelled).setMeta('paste', true).scrollIntoView())
+    scheduleUpgrades()
     return true
   }
-  // Two undo steps of their own: the path goes in first, so ⌘Z after the paste gives the path back, and
+  // Two undo steps of their own: the path/URL goes in first, so ⌘Z after the paste gives the raw text back, and
   // the next ⌘Z takes the paste away and leaves the typing before it (YAZ-3636).
   const raw = lines[0]!.trim()
   view.dispatch(closeHistory(view.state.tr).insertText(raw).setMeta('paste', true).setMeta('uiEvent', 'paste'))
   const to = view.state.selection.from
   const slice = Slice.maxOpen(ctx.get(parserCtx)(link).content)
   view.dispatch(closeHistory(view.state.tr).replace(to - raw.length, to, slice).scrollIntoView())
-  // A drawing or a diagram can be an embed too (YAZ-4829 D8): `!` before the link as it is written. A `[[link]]` stays
-  // text under the host's decorations; a Markdown link parses as the image node (another vault, 2B). So can a card
-  // (YAZ-5037): a link that names one (a card file's) becomes the card's embed by its ID, `![[GEO-140]]`.
-  // Not in a table cell: embeds there are out of scope (the checker's round 1).
-  const path = pastedPath(raw)
+  scheduleUpgrades()
+  // A drawing or a diagram can be an embed too (YAZ-4829 D8): `!` before the link as it is written. Only same-vault
+  // wikilink boards (or non-Docs relative boards) offer Embed; cross-vault Docs URLs are links, not `<img>` embeds.
+  const path = first.path
+  const isDocsMarkdown = parseDocsLink(extractDocsUrl(link) ?? '') !== null
   const card = link.startsWith('[[') ? (cardCheckOf(view.state)?.cardOf(link.slice(2, -2)) ?? null) : null
-  // A new embed's view starts locked (YAZ-2571 round 7): `![[x|locked]]`, or `![name|locked](href)` into another vault.
   const embedText = () => (card !== null ? `![[${card.id}]]` : link.startsWith('[[') ? newEmbed(link.slice(2, -2)) : `!${link.replace(/^\[((?:\\.|[^\]])*)\]/, (_, name: string) => `[${newEmbedAlt(name)}]`)}`)
-  const embed = (card !== null || (path !== null && isBoardTarget(path))) && !inCellOrPage(view.state.doc.resolve(to - raw.length)) ? Slice.maxOpen(ctx.get(parserCtx)(embedText()).content) : undefined
-  // No chip after a paste over words (K5): ⌘Z gives the words back.
-  if (empty) offerKeepAsPath(view, to - raw.length, to - raw.length + slice.size, raw, embed)
+  const embed = (card !== null || (path !== null && !isDocsMarkdown && isBoardTarget(path))) && !inCellOrPage(view.state.doc.resolve(to - raw.length)) ? Slice.maxOpen(ctx.get(parserCtx)(embedText()).content) : undefined
+  // No chip after a paste over words (K5) or for Docs HTTPS URLs (they are not filesystem paths).
+  if (empty && path !== null) offerKeepAsPath(view, to - raw.length, to - raw.length + slice.size, raw, embed)
   return true
 }
 

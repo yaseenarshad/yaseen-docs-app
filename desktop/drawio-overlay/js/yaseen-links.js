@@ -323,11 +323,9 @@
 		/** The modifier keys of the last press: draw.io opens a shape's link with no event at hand. */
 		var lastMods = modsOf({});
 
-		// D8: a shape's own link that is a `[[link]]`, a path or a `yaseendocs://` link opens through the host
-		// (`openShapeLink`, as on a board). A web link stays draw.io's. draw.io asks `isCustomLink` before it follows a
-		// link; a custom one goes to the graph's own `customLinkClicked`, which the editor sets on the INSTANCE to call
-		// `EditorUi.handleCustomLink`. Its other doors end in `openLink`.
-		var OURS = /^\s*(\[\[|\/|[A-Za-z]:[\\/]|yaseen(docs|draw):\/\/)/;
+		// D8, YAZ-6786 W1: a shape's own link that is a `[[link]]`, a path, a `yaseendocs://` link, or a portable
+		// `https://docs.yaseenarshad.com/open#...` Docs link opens through the host (`openShapeLink`).
+		var OURS = /^\s*(\[\[|\/|[A-Za-z]:[\\/]|yaseen(docs|draw):\/\/|https:\/\/(?:preview\.)?docs\.yaseenarshad\.com\/open(?:\.html|\/)?#)/i;
 		var isCustomLink = Graph.prototype.isCustomLink;
 		var handleCustomLink = EditorUi.prototype.handleCustomLink;
 		var openLink = Graph.prototype.openLink;
@@ -566,8 +564,8 @@
 	// ================================================================================
 
 	var WHOLE_LINK = /^\[\[[^\[\]]+\]\]$/;
-	/** A paste the host may make a link of (the board's `pastedPath`): one line, a path or a `yaseendocs://` link. */
-	var PATH_LIKE = /^\s*['"]?(\/|[A-Za-z]:[\\/]|yaseen(docs|draw):\/\/)/;
+	/** A paste the host may make a link of (the board's `pastedPath` / Docs links): one line, a path, `yaseendocs://`, or Docs URL. */
+	var PATH_LIKE = /^\s*['"]?(\/|[A-Za-z]:[\\/]|yaseen(docs|draw):\/\/|https:\/\/(?:preview\.)?docs\.yaseenarshad\.com\/open(?:\.html|\/)?#)/i;
 
 	function isPill(node)
 	{

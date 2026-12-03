@@ -80,7 +80,7 @@ describe('right-click a [[link]] › Pill style (YAZ-4924 round 5, YAZ-6735)', (
   it('is a compact tabbed flyout (Text, Text colour, Highlight) in the link menu, before Edit link', async () => {
     const { root, view } = await mount('pad [[Known]] tail\n')
     rightClick(span(root, 'Known'))
-    expect(topRows(view)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Pill style', 'Add alias', 'Edit link', 'Remove link'])
+    expect(topRows(view)).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link', 'Pill style', 'Add alias', 'Edit link', 'Remove link'])
     const sub = flyout(view)
     expect(tabNames(sub)).toEqual(['Text', 'Text colour', 'Highlight'])
     openTab(view, 'Text')

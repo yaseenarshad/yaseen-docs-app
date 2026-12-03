@@ -129,7 +129,7 @@ describe('"Fill ›" in the row right-click: a cell, its row or its column (YAZ-
     const { el } = mount(TABLE)
     rightClick(q(rowNamed(el, 'Agentic Agency'), 'td[data-cell$=":1"]'))
     // One order in every folder-page menu (YAZ-4608 C8): open, the clipboard (13AI), the edits, the view, then Copy path.
-    expect(items(el).map((b) => b.textContent)).toEqual(['Open', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path'])
+    expect(items(el).map((b) => b.textContent)).toEqual(['Open', 'Open in', 'Copy', 'Paste', 'Clear cells', 'Fill', 'Clear formatting', 'New row below', 'Filter', 'Freeze up to this row', 'Copy path', 'Copy link'])
     click(item(el, 'Fill'))
     expect(item(el, 'Fill').getAttribute('aria-expanded')).toBe('true')
     const flyout = q(el, '.ctx-menu__sub')

@@ -15,9 +15,10 @@ import type { LinkActions } from '../editor/linkMenu'
 import { copyText } from '../editor/linkMenu'
 import { landOnCard, type CardPlace } from '../editor/card/cardOpen'
 import { landOnInlineDrawing } from '../editor/drawing/inlineDrawingLand'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { resolveInlineCopyPath } from '../lib/inlinePath'
 import { focusPlaces, scopeGroup, type MenuAction, type MenuItem, type MenuSection } from '../sidebar/menuSections'
-import { CopyIcon, EyeIcon, HeartIcon, NewTabIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
+import { CopyIcon, EyeIcon, HeartIcon, LinkIcon, NewTabIcon, NewWindowIcon, PencilIcon, ShowInSidebarIcon } from '../views/view/icons'
 import { isMenuIconVisible } from '../views/view/menuIconsStore'
 import { requestPageWindow } from '../views/pageWindowRequest'
 
@@ -113,7 +114,11 @@ export function explorePageSections(path: string, doors: ExploreMenuDoors): Menu
         },
       },
     ],
-    [...(a.showInSidebar === undefined ? [] : [{ id: 'show-in-sidebar', label: 'Show in sidebar', ...(isMenuIconVisible('showInSidebar') ? { icon: <ShowInSidebarIcon /> } : {}), onSelect: then(() => a.showInSidebar?.(path)) }]), { id: 'copy-path', label: 'Copy path', icon: <CopyIcon />, onSelect: () => void copyText(path, 'path', doors.onNotice) }],
+    [
+      ...(a.showInSidebar === undefined ? [] : [{ id: 'show-in-sidebar', label: 'Show in sidebar', ...(isMenuIconVisible('showInSidebar') ? { icon: <ShowInSidebarIcon /> } : {}), onSelect: then(() => a.showInSidebar?.(path)) }]),
+      { id: 'copy-path', label: 'Copy path', icon: <CopyIcon />, onSelect: () => void copyText(path, 'path', doors.onNotice) },
+      { id: 'copy-link', label: 'Copy link', icon: <LinkIcon />, onSelect: () => void copyDocsLink({ path }, doors.onNotice) },
+    ],
     doors.onRenameFile === undefined ? [] : [{ id: 'rename-file', label: 'Rename file', icon: <PencilIcon />, onSelect: then(() => doors.onRenameFile?.(path)) }],
     [
       ...focus,
@@ -169,6 +174,14 @@ export function exploreInlineSections(target: ExploreInlineTarget, doors: Explor
             void resolveInlineCopyPath({ kind: 'drawing', page: target.page, index: target.index }).then((p) => copyText(p, 'path', doors.onNotice))
           },
         },
+        {
+          id: 'copy-link',
+          label: 'Copy link',
+          icon: <LinkIcon />,
+          onSelect: () => {
+            void copyDocsLink({ path: target.page, drawingIndex: target.index, title: target.name }, doors.onNotice)
+          },
+        },
       ],
       openInSection,
     ]
@@ -205,6 +218,14 @@ export function exploreInlineSections(target: ExploreInlineTarget, doors: Explor
             { id: 'copy-card-id', label: 'Copy card ID', icon: <CopyIcon />, onSelect: () => void copyText(cardId, 'card ID', doors.onNotice) },
             { id: 'copy-card-link', label: 'Copy card link', icon: <CopyIcon />, onSelect: () => void copyText(`[[${cardId}]]`, 'card link', doors.onNotice) },
           ]),
+      {
+        id: 'copy-web-link',
+        label: 'Copy web link',
+        icon: <LinkIcon />,
+        onSelect: () => {
+          void copyDocsLink({ path: target.page, ...(cardId !== null ? { cardId } : {}), title: target.name }, doors.onNotice)
+        },
+      },
     ],
     openInSection,
   ]

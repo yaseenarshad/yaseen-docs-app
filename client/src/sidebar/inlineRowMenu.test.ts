@@ -87,7 +87,7 @@ describe('inlineRowMenu (YAZ-6469)', () => {
     const withoutExplore = inlineRowMenuSections(drawingRow, hNoExplore)
     expect(groupLabels(withoutExplore)).toEqual([
       ['Show in page', 'Open in new tab', 'Show in sidebar'],
-      ['Copy path'],
+      ['Copy path', 'Copy link'],
       ['Open in'],
     ])
 
@@ -98,7 +98,7 @@ describe('inlineRowMenu (YAZ-6469)', () => {
     const sections = inlineRowMenuSections(drawingRow, h)
     expect(groupLabels(sections)).toEqual([
       ['Show in page', 'Open in new tab', 'Open in new window', 'Open in Explore', 'Show in sidebar'],
-      ['Copy path'],
+      ['Copy path', 'Copy link'],
       ['Open in'],
     ])
 
@@ -158,7 +158,7 @@ describe('inlineRowMenu (YAZ-6469)', () => {
     const sections = inlineRowMenuSections(cardRow, h)
     expect(groupLabels(sections)).toEqual([
       ['Show in page', 'Open in new tab', 'Open in new window', 'Open in Explore', 'Show in sidebar'],
-      ['Copy path', 'Copy card ID', 'Copy card link'],
+      ['Copy path', 'Copy card ID', 'Copy card link', 'Copy web link'],
       ['Open in'],
     ])
 

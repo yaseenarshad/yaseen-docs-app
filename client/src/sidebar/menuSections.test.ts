@@ -182,7 +182,7 @@ describe('the six groups (🔒 D7, amended; YAZ-3085 D3)', () => {
     // group above the clipboard group; the focus toggle leads the "Open in ▸" group directly above favorites and the OS verbs.
     expect(groupsOf(build(FILE_ROW))).toEqual([
       ['Open in new window'],
-      ['Cut', 'Copy', 'Paste', 'Copy path'],
+      ['Cut', 'Copy', 'Paste', 'Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Rename'],
       ['Add to focus', 'Open in'],
@@ -192,7 +192,7 @@ describe('the six groups (🔒 D7, amended; YAZ-3085 D3)', () => {
 
   it('BLANK SPACE has no row to rename or delete: the this-row and Delete groups are empty, so the menu ends on "Open in"', () => {
     expect(groupsOf(build(BLANK))).toEqual([
-      ['Paste', 'Copy path'],
+      ['Paste', 'Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Open in'], // the root's own OS verbs — the one this-row item blank space has
     ])
@@ -507,15 +507,18 @@ describe('Cut / Copy / Paste (YAZ-1674)', () => {
     expect(onCopy).toHaveBeenCalledExactlyOnceWith(['/v/sub', '/v/a.md', '/v/b.md'])
   })
 
-  it('carries the shortcut hints: ⌘X, ⌘C, ⌘V — and ⌘⇧C on Copy path', () => {
+  it('carries the shortcut hints: ⌘X, ⌘C, ⌘V — ⌘⇧C on Copy path and ⌥⌘⇧C on Copy link', () => {
     const sections = build({ clipPaths: ['/v/a.md'], copyPath: '/v/a.md' })
-    expect(sections[1].map((i) => [i.label, i.hint])).toEqual([['Cut', '⌘X'], ['Copy', '⌘C'], ['Paste', '⌘V'], ['Copy path', '⌘⇧C']])
+    expect(sections[1].map((i) => [i.label, i.hint])).toEqual([['Cut', '⌘X'], ['Copy', '⌘C'], ['Paste', '⌘V'], ['Copy path', '⌘⇧C'], ['Copy link', '⌥⌘⇧C']])
   })
 
-  it('the Copy path hint is its key NOW (YAZ-3410 item 3): a changed key shows, "No key" shows no hint', () => {
+  it('the Copy path and Copy link hints follow their keys NOW (YAZ-3410, YAZ-6786): a changed key shows, "No key" shows no hint', () => {
     const copyPathHint = (hotkeys: MenuSectionTargets['hotkeys']) => build({ copyPath: '/v/a.md', hotkeys }).flat().find((i) => i.id === 'copy-path')?.hint
+    const copyLinkHint = (hotkeys: MenuSectionTargets['hotkeys']) => build({ copyPath: '/v/a.md', hotkeys }).flat().find((i) => i.id === 'copy-link')?.hint
     expect(copyPathHint({ copyPath: 'CmdOrCtrl+Alt+P' })).toBe('⌥⌘P')
     expect(copyPathHint({ copyPath: null })).toBeUndefined()
+    expect(copyLinkHint({ copyLink: 'CmdOrCtrl+Alt+L' })).toBe('⌥⌘L')
+    expect(copyLinkHint({ copyLink: null })).toBeUndefined()
   })
 
   it('Paste is DISABLED with an empty clipboard — rendered for discoverability, inert on select', () => {
@@ -585,8 +588,8 @@ describe('Copy path / Copy N paths', () => {
     expect(onNotice).toHaveBeenCalledExactlyOnceWith("Can't copy paths: denied")
   })
 
-  it('"Copy path" is the one item of a row that copies text: beside the file clipboard\'s Copy, nothing else is named Copy — no "Copy ID" (YAZ-2420 D22, D31)', () => {
-    expect(labelsOf(build(FILE_ROW)).filter((label) => label.startsWith('Copy'))).toEqual(['Copy', 'Copy path'])
+  it('Copy path and Copy link are the text-copy items of a row — no "Copy ID" (YAZ-2420 D22, D31; YAZ-6786 D5A)', () => {
+    expect(labelsOf(build(FILE_ROW)).filter((label) => label.startsWith('Copy'))).toEqual(['Copy', 'Copy path', 'Copy link'])
   })
 })
 
@@ -763,7 +766,7 @@ describe('a shortcut row (YAZ-2290 E5)', () => {
   it('withholds Cut, Copy and Paste — even with something clipped — and keeps the real-place items, the focus toggle among them (YAZ-2619 R8, YAZ-6550)', () => {
     expect(groupsOf(build({ ...SHORTCUT_ROW, clip: { count: 2, op: 'copy', paths: ['/v/a.md', '/v/b.md'] } }))).toEqual([
       ['Open in new window'],
-      ['Copy path'],
+      ['Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Add to focus', 'Open in'],
       ['Remove shortcut'],
@@ -793,7 +796,7 @@ describe('the vault items (YAZ-2602)', () => {
     const sections = build({ ...BLANK, addVaults: KNOWN })
     expect(sections).toHaveLength(6)
     expect(groupsOf(sections)).toEqual([
-      ['Paste', 'Copy path'],
+      ['Paste', 'Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Open in', 'Add vault to this window'],
     ])
@@ -824,10 +827,10 @@ describe('the vault items (YAZ-2602)', () => {
     }
   })
 
-  it('a vault row: Paste, Copy path · the three create parents (YAZ-3085) · Open in · Remove from this window — and no focus item (S13, A2)', () => {
+  it('a vault row: Paste, Copy path, Copy link · the three create parents (YAZ-3085) · Open in · Remove from this window — and no focus item (S13, A2)', () => {
     const sections = build(VAULT_ROW)
     expect(groupsOf(sections)).toEqual([
-      ['Paste', 'Copy path'],
+      ['Paste', 'Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Open in'],
       ['Remove from this window'],
@@ -855,7 +858,7 @@ describe('Open by itself (YAZ-2858 D4, S15, S16)', () => {
     const h = handlers()
     const sections = buildMenuSections(targets(VAULT_ROW), h)
     expect(groupsOf(sections)).toEqual([
-      ['Paste', 'Copy path'],
+      ['Paste', 'Copy path', 'Copy link'],
       ['New page', 'New drawing', 'New folder'],
       ['Open by itself', 'Open in'],
       ['Remove from this window'],
