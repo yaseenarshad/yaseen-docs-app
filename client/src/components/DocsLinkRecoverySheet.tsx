@@ -115,7 +115,7 @@ export function DocsLinkRecoverySheet({ req, onClose }: DocsLinkRecoverySheetPro
       }}
     >
       <div
-        className="confirm"
+        className="confirm confirm--choices"
         role="dialog"
         aria-modal="true"
         aria-labelledby="docs-link-recovery-text"
