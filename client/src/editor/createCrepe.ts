@@ -1157,7 +1157,7 @@ function cardDepsOf(opts: CreateCrepeOptions, wikilinks: WikilinkResolveSource, 
     if (nav === undefined) return
     const path = nav.inApp?.(href) ?? null
     if (path !== null && nav.openPath !== undefined) nav.openPath(path, where)
-    else if (nav.elsewhere?.(href, where === 'backgroundTab') !== true) void nav.open(href)
+    else void nav.open(href)
   }
   return {
     host: opts.cards,
@@ -1363,10 +1363,14 @@ const CODE_SPAN = /(?<=(?:^|[^\\])(?:\\\\)*)(`+)(?!`).*?(?<!`)\1(?!`)/g
 /**
  * remark's escapes come off a wikilink, so the link keeps its bytes: `\[\[` is `[[` again, and the
  * `\=` that rule 31's escape puts inside a target is `=` again (a target is plain text to remark,
- * so `[[A == B]]` would be `[[A \=\= B]]` and break the link).
+ * so `[[A == B]]` would be `[[A \=\= B]]` and break the link). Also unescape `\&` inside portable
+ * Docs link fragments so saved Markdown stays clean and readable (`#r=...&id=...`).
  */
 const restoreWikilinkText = (text: string): string =>
-  text.replace(/(!?)\\\[\\\[/g, '$1[[').replace(/\[\[[^\]]*\]\]/g, (link) => link.replace(/\\=/g, '='))
+  text
+    .replace(/(!?)\\\[\\\[/g, '$1[[')
+    .replace(/\[\[[^\]]*\]\]/g, (link) => link.replace(/\\=/g, '='))
+    .replace(/https:\/\/(?:preview\.)?docs\.yaseenarshad\.com\/open(?:\.html|\/)?#[^\s)>]+/gi, (url) => url.replace(/\\&/g, '&'))
 
 /**
  * One line outside a fence, on its way to the file. The wikilink rule never works inside a code

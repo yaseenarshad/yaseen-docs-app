@@ -157,11 +157,11 @@ export const clipboardPaste = $prose((ctx) => {
       // A path of this vault is a link, and a web link over words links them (YAZ-3609). Both before
       // Milkdown's own text paste, which would keep the path text and put the URL in place of the words.
       const text = data?.getData('text/plain') ?? ''
+      const html = data?.getData('text/html') ?? ''
       const paths = ctx.get(pathPasteCtx)
-      if (paths !== null && pastePathLinks(view, ctx, paths, text)) return true
+      if (paths !== null && pastePathLinks(view, ctx, paths, text, html)) return true
       if (pasteUrlOverWords(view, ctx, text)) return true
       if (data?.getData('vscode-editor-data')) return false
-      const html = data?.getData('text/html') ?? ''
       if (externalNumberedHTML(html)) {
         // ProseMirror already parsed the normalized HTML and applied transformPasted.
         view.dispatch(closeHistory(view.state.tr).replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())

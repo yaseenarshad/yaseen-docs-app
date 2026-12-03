@@ -142,7 +142,7 @@ describe('the one link menu, for each kind of link (YAZ-3740)', () => {
     expect(shape(menu)).toEqual([
       '(ID: YAS-466)', '──', // only what the pill hides (YAZ-3747 demo)
       'Open', 'Open in new tab', 'Open in new window', 'Show in sidebar', '──',
-      'Copy name and ID', 'Copy ID', 'Copy path', '──',
+      'Copy name and ID', 'Copy ID', 'Copy path', 'Copy link', '──',
       'Add to focus', 'Remove from favorites', 'Open in ▸', '──',
       'Pill style ▸', 'Add alias', 'Edit link', 'Remove link',
     ])
@@ -154,7 +154,7 @@ describe('the one link menu, for each kind of link (YAZ-3740)', () => {
     const menu = menuOf(root, view, 'Road Map')
     expect(shape(menu)).toEqual([
       'Open', 'Open in new tab', 'Open in new window', 'Show in sidebar', '──',
-      'Copy name', 'Copy path', '──',
+      'Copy name', 'Copy path', 'Copy link', '──',
       'Add to focus', 'Remove from favorites', 'Open in ▸', '──',
       'Pill style ▸', 'Add alias', 'Edit link', 'Remove link',
     ])
@@ -237,7 +237,7 @@ describe('the one link menu, for each kind of link (YAZ-3740)', () => {
     const menu = menuOf(root, view, 'Projects')
     expect(shape(menu)).toEqual([
       'Open', 'Open in new tab', 'Open in new window', 'Show in sidebar', '──',
-      'Copy name', 'Copy path', '──',
+      'Copy name', 'Copy path', 'Copy link', '──',
       'Add to focus', 'Remove from favorites', 'Open in ▸', '──',
       'Pill style ▸', 'Add alias', 'Edit link', 'Remove link',
     ])
@@ -260,7 +260,7 @@ describe('the one link menu, for each kind of link (YAZ-3740)', () => {
     const menu = popupOf(view)
     expect(shape(menu)).toEqual([
       'Open', 'Open in new tab', 'Open in new window', 'Show in sidebar', '──',
-      'Copy name', 'Copy path', '──',
+      'Copy name', 'Copy path', 'Copy link', '──',
       'Add to focus', 'Remove from favorites', 'Open in ▸', '──',
       'Pill style ▸', 'Edit alias', 'Edit link', 'Remove link',
     ])
@@ -273,12 +273,12 @@ describe('the one link menu, for each kind of link (YAZ-3740)', () => {
     expect(shape(popupOf(view))).toEqual(['Open', '──', 'Copy address', '──', 'Edit link', 'Remove link'])
   })
 
-  it('with no doors from App the place rows that need one are left out; Copy path stays', async () => {
+  it('with no doors from App the place rows that need one are left out; Copy path and Copy link stay', async () => {
     const { root, view } = await mount('pad [[YAS-466]] tail\n', false)
     expect(shape(menuOf(root, view, 'AR v2 plan'))).toEqual([
       '(ID: YAS-466)', '──', // only what the pill hides (YAZ-3747 demo)
       'Open', 'Open in new tab', '──',
-      'Copy name and ID', 'Copy ID', 'Copy path', '──',
+      'Copy name and ID', 'Copy ID', 'Copy path', 'Copy link', '──',
       'Pill style ▸', 'Add alias', 'Edit link', 'Remove link',
     ])
   })
@@ -304,7 +304,7 @@ describe('each new row calls its door with the link\'s target (YAZ-3740)', () =>
     const { root, view } = await mount('pad [[YAS-466]] tail\n')
     const menu = menuOf(root, view, 'AR v2 plan')
     const rows = Array.from(menu.querySelectorAll<HTMLElement>(':scope > .ctx-menu__item, :scope > .ctx-menu__parent > .ctx-menu__item'))
-    expect(rows.filter((row) => row.querySelector('svg') !== null).map((row) => row.textContent)).toEqual(['Open in new tab', 'Open in new window', 'Show in sidebar', 'Copy path', 'Add to focus', 'Remove from favorites'])
+    expect(rows.filter((row) => row.querySelector('svg') !== null).map((row) => row.textContent)).toEqual(['Open in new tab', 'Open in new window', 'Show in sidebar', 'Copy path', 'Copy link', 'Add to focus', 'Remove from favorites'])
     expect(rows.filter((row) => row.dataset.hint !== undefined && row.dataset.hint !== '')).toEqual([])
   })
 

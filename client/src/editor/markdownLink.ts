@@ -23,6 +23,7 @@ import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/
 import { $prose } from '@milkdown/kit/utils'
 import { newEmbedAlt } from '@shared/embedOptions'
 import { fileKind } from '@shared/fileKind'
+import { docsLinkVaultLabel, parseDocsLink } from '@shared/links'
 import { layerKindOf } from '../explore/layers'
 import type { HotkeyOverrides } from '@shared/hotkeyBindings'
 import type { GestureAction } from '@shared/keys'
@@ -51,8 +52,6 @@ export interface MarkdownLinkNav extends LinkActions {
   exploreClick?: () => boolean
   /** The user's changes of Settings › Hotkeys (`settings.hotkeys`), read at each click: the gestures that open a link. Absent → the defaults. */
   hotkeys?: () => HotkeyOverrides | undefined
-  /** A link into a vault the app knows but this window does not show (YAZ-3609 D21): true when the host asked to add it. */
-  elsewhere?: (href: string, background: boolean) => boolean
   /** A link into a vault of this window, found or not (YAZ-3609 D19): its absolute path, or null. Such a link is a pill. */
   vaultPath?: (href: string) => string | null
   /** The name of the vault that holds `path` when it is not the page's own (D22), else null: the pill's last piece shows it. */
@@ -152,10 +151,17 @@ function linkHit(view: EditorView, ctx: Ctx, target: EventTarget | null): LinkHi
   return { href: mark.attrs.href, mark, from: spans[first]!.from, to: spans[last]!.to }
 }
 
+/** Default file/folder icon decoration when `nav.icon` is omitted (e.g. read-only Explore or unit tests). */
+const defaultDocIcon = (folder: boolean): Record<string, string> => ({
+  'data-kind': folder ? 'folder' : 'markdown',
+  class: folder ? 'file-icon file-icon--dir' : 'file-icon file-icon--file',
+})
+
 /**
- * The link pills of the textblocks between `from` and `to` (D19), in `set` with those blocks' old pills
- * replaced: each run of one link mark whose path is in a vault of the window. The first piece of a run
- * carries the icon; a bold or code piece inside the link is part of the same pill, with no second icon (YAZ-3656).
+ * The link pills of the textblocks between `from` and `to` (D19, YAZ-6786 D6), in `set` with those blocks' old pills
+ * replaced: each run of one link mark whose path is in a vault of the window OR whose href is a portable Docs link
+ * (`https://docs.yaseenarshad.com/open#...`). The first piece of a run carries the icon; a bold or code piece inside
+ * the link is part of the same pill, with no second icon (YAZ-3656).
  */
 function pillsIn(doc: ProseNode, from: number, to: number, type: MarkType, nav: MarkdownLinkNav, set: DecorationSet, source: WikilinkResolveSource | undefined): DecorationSet {
   const stale: Decoration[] = []
@@ -167,14 +173,17 @@ function pillsIn(doc: ProseNode, from: number, to: number, type: MarkType, nav: 
     const close = () => {
       const href = run?.mark.attrs.href
       // A `#heading` link stays text (YAZ-4033): the host resolves its empty path to the page's folder.
-      const path = typeof href === 'string' && !href.startsWith('#') ? nav.vaultPath?.(href) ?? null : null
-      if (run !== null && path !== null && nav.icon !== undefined) {
+      const validHref = typeof href === 'string' && !href.startsWith('#') ? href : null
+      const docsTarget = validHref === null ? null : parseDocsLink(validHref)
+      const path = validHref === null ? null : (nav.vaultPath?.(validHref) ?? (docsTarget !== null ? (nav.inApp?.(validHref) ?? null) : null))
+      if (run !== null && path !== null && (nav.icon !== undefined || docsTarget !== null)) {
         const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+        const isFolder = fileKind(name) === null && !name.includes('.')
         const pills = source?.pills ?? NO_LINK_PILLS
         // The icon where the vault's format puts it (YAZ-4924): on the first piece (`{icon}{name}`, today's), as a
         // piece of the head or the tail, or nowhere.
         const iconPlace = pillIconPlace(pills)
-        const icon = iconPlace === 'none' ? undefined : nav.icon(path, fileKind(name) === null && !name.includes('.'))
+        const icon = iconPlace === 'none' ? undefined : (nav.icon?.(path, isFolder) ?? defaultDocIcon(isFolder))
         const last = run.pieces.length - 1
         const vault = nav.vaultTag?.(path) ?? null
         // The pieces the vault's format adds at the pill's ends (`pillParts`): with today's look, only the vault's
@@ -195,6 +204,25 @@ function pillsIn(doc: ProseNode, from: number, to: number, type: MarkType, nav: 
         const mark = run.mark
         if (head !== null) fresh.push(Decoration.widget(run.pieces[0]![0], () => headSpan('wikilink link-pill link-pill--first', head, icon), { side: -1, marks: [mark], key: headKey(head) }))
         if (tail !== null) fresh.push(Decoration.widget(run.pieces[last]![1], () => tailSpan('wikilink link-pill link-pill--last', tail, icon), { side: -1, marks: [mark], key: tailKey(tail) }))
+      } else if (run !== null && docsTarget !== null) {
+        // Dedicated syntactic Docs-link pill for closed or other-vault Docs links (YAZ-6786 D6, W2).
+        // Decoupled from `nav.vaultPath` so Explore reading layers render cross-vault Docs pills too.
+        const isFolder = docsTarget.item.kind === 'vault-root'
+        const pills = source?.pills ?? NO_LINK_PILLS
+        const iconPlace = pillIconPlace(pills)
+        const icon = iconPlace === 'none' ? undefined : (nav.icon?.(isFolder ? '/_docs_vault_' : '/_docs_link_.md', isFolder) ?? defaultDocIcon(isFolder))
+        const last = run.pieces.length - 1
+        const meta: PillMeta = { otherVault: docsLinkVaultLabel(docsTarget) }
+        const { head, tail } = pillParts(pills, meta, source?.vault ?? null, icon !== undefined)
+        const pill = {}
+        run.pieces.forEach(([start, end], i) => {
+          const edges = `${i === 0 && head === null ? ' link-pill--first' : ''}${i === last && tail === null ? ' link-pill--last' : ''}`
+          const attrs: Record<string, string> = i === 0 && icon !== undefined && iconPlace === 'name' ? { ...icon, class: `wikilink link-pill link-pill--docs${edges} ${icon.class}`, spellcheck: 'false' } : { class: `wikilink link-pill link-pill--docs${edges}`, spellcheck: 'false' }
+          fresh.push(Decoration.inline(start, end, attrs, { pill }))
+        })
+        const mark = run.mark
+        if (head !== null) fresh.push(Decoration.widget(run.pieces[0]![0], () => headSpan('wikilink link-pill link-pill--docs link-pill--first', head, icon), { side: -1, marks: [mark], key: headKey(head) }))
+        if (tail !== null) fresh.push(Decoration.widget(run.pieces[last]![1], () => tailSpan('wikilink link-pill link-pill--docs link-pill--last', tail, icon), { side: -1, marks: [mark], key: tailKey(tail) }))
       }
       run = null
     }
@@ -218,12 +246,21 @@ function pillsIn(doc: ProseNode, from: number, to: number, type: MarkType, nav: 
  * The view-mode link menu of a Markdown `href` (shared by the editor's `menuOf`, card view mode and card embeds).
  */
 export function markdownLinkMenuOf(href: string, nav: MarkdownLinkNav, follow: (href: string, where: LinkWhere) => void): LinkMenu {
-  const path = nav.vaultPath?.(href) ?? null
+  const docsTarget = parseDocsLink(href)
+  const local = href.startsWith('#')
+  // Only a file or folder that is there in this window, found as a click finds it.
+  const found = local ? null : (nav.inApp?.(href) ?? null)
+  const path = nav.vaultPath?.(href) ?? (docsTarget !== null ? found : null)
+  if (docsTarget !== null && found === null) {
+    // Closed or other-vault Docs link (YAZ-6786 D6): safe actions only, never local sidebar/path/list rows.
+    return {
+      labels: [],
+      open: () => follow(href, 'thisTab'),
+      copyLink: () => copyText(href, 'link', nav.onNotice, nav.copy),
+    }
+  }
   // The page's name as the sidebar shows it (YAZ-3778 D2): no `.md`, no drawing's or diagram's extension.
   const name = path === null ? null : fileLabel(path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1))
-  const local = href.startsWith('#')
-  // Only a file or folder that is there, found as a click finds it.
-  const found = path === null ? null : (nav.inApp?.(href) ?? null)
   return {
     // No top line (YAZ-3747 demo): the pill already shows the name and its vault.
     labels: [],
@@ -240,11 +277,13 @@ export function markdownLinkMenuOf(href: string, nav: MarkdownLinkNav, follow: (
 /**
  * The one link menu's rows for a Markdown link (YAZ-3609 D23, YAZ-3740, `linkMenu.ts`). A link into a vault of the
  * window opens in a new tab too, and copies its name; one whose page is there
- * has the place rows (Show in sidebar, Copy path, Focus, Favorites, "Open in ▸"). Any other link opens only through
- * the OS, and "Copy address" copies its href.
+ * has the place rows (Show in sidebar, Copy path, Copy link, Focus, Favorites, "Open in ▸"). A closed-vault Docs link
+ * offers Open, Copy link, Pill style, Edit link, and Remove link. Any other link opens only through the OS, and
+ * "Copy address" copies its href.
  */
 function menuOf(view: EditorView, hit: LinkHit, ctx: Ctx, nav: MarkdownLinkNav, follow: (href: string, where: LinkWhere) => void, keep: (run: () => void) => () => void, allowHighlight = true, openAlias?: (current: string, done: (next: string) => void) => void): LinkMenu {
-  const path = nav.vaultPath?.(hit.href) ?? null
+  const docsTarget = parseDocsLink(hit.href)
+  const path = nav.vaultPath?.(hit.href) ?? (docsTarget !== null ? (nav.inApp?.(hit.href) ?? null) : null)
   const name = path === null ? null : fileLabel(path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1))
   const currentText = view.state.doc.textBetween(hit.from, hit.to)
   const defaultLabel = name !== null && name !== '' ? name : hit.href
@@ -269,7 +308,7 @@ function menuOf(view: EditorView, hit: LinkHit, ctx: Ctx, nav: MarkdownLinkNav, 
     // Not in a table cell: embeds there are out of scope (the checker's round 1).
     showAsEmbed: view.editable && path !== null && isBoardSrc(hit.href) && !inCellOrPage(view.state.doc.resolve(hit.from)) ? () => view.dispatch(view.state.tr.replaceWith(hit.from, hit.to, imageSchema.type(ctx).create({ src: hit.href, alt: newEmbedAlt(name ?? ''), title: '' }))) : undefined,
     // This pill's own style (YAZ-4924 round 5): the toolbar's marks around the whole link. A web link is no pill: none.
-    pillStyle: path === null ? undefined : pillStyleRow(view, hit.from, hit.to, keep, allowHighlight),
+    pillStyle: path === null && docsTarget === null ? undefined : pillStyleRow(view, hit.from, hit.to, keep, allowHighlight),
     alias,
     edit: view.editable ? () => ctx.get(linkTooltipAPI.key).editLink(hit.mark, hit.from, hit.to) : undefined,
     remove: view.editable ? () => ctx.get(linkTooltipAPI.key).removeLink(hit.from, hit.to) : undefined,
@@ -319,7 +358,7 @@ export const createMarkdownLink = (nav: MarkdownLinkNav, source?: WikilinkResolv
     const follow = (href: string, where: LinkWhere) => {
       const path = nav.inApp?.(href) ?? null
       if (path !== null && nav.openPath !== undefined) nav.openPath(path, where)
-      else if (nav.elsewhere?.(href, where === 'backgroundTab') !== true) attempt(() => nav.open(href), 'Could not open link', nav.onNotice)
+      else attempt(() => nav.open(href), 'Could not open link', nav.onNotice)
     }
 
     return new Plugin<DecorationSet>({
@@ -342,9 +381,8 @@ export const createMarkdownLink = (nav: MarkdownLinkNav, source?: WikilinkResolv
       // typing next to it (YAZ-3655) work as on any text, and the caret stays out of it (YAZ-4021). The look follows the
       // path, not the index.
       state: {
-        init: (_, state) => (nav.vaultPath === undefined ? DecorationSet.empty : pillsIn(state.doc, 0, state.doc.content.size, type, nav, DecorationSet.empty, source)),
+        init: (_, state) => pillsIn(state.doc, 0, state.doc.content.size, type, nav, DecorationSet.empty, source),
         apply: (tr, set, before, state) => {
-          if (nav.vaultPath === undefined) return set
           // The window's vaults changed (YAZ-3664): every link of the page is a pill, or not, again.
           if (tr.getMeta(markdownLinkKey) === REDRAW) return pillsIn(state.doc, 0, state.doc.content.size, type, nav, set, source)
           if (!tr.docChanged) return set
@@ -459,7 +497,7 @@ export const createMarkdownLink = (nav: MarkdownLinkNav, source?: WikilinkResolv
           if (source.pills === seenPills && source.vault === seenVault) return
           seenPills = source.pills
           seenVault = source.vault
-          if (nav.vaultPath !== undefined) redrawLinkPills(editorView)
+          redrawLinkPills(editorView)
         })
         return {
           update: (view, previousState) => {

@@ -32,6 +32,7 @@
 import type { MenuIconAction } from '@shared/menuIcons'
 import { closeSubmenu, renderMenu, type MenuRow } from './blockHandleMenu'
 import type { ListState } from '../lists/useVaultListsHere'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { copyText } from '../lib/copyText'
 import { fitMenu } from '../lib/fitMenu'
 import { createMenuIconSvgElement } from '../views/view/menuIconShapes'
@@ -55,6 +56,8 @@ function glyph(size: string, viewBox: string, width: string, shapes: Array<[stri
 }
 /** `CopyIcon`: "Copy path" in the row, tab and vault menus. */
 const copyGlyph = () => glyph('15', '0 0 24 24', '2', [['rect', { x: '8', y: '8', width: '13', height: '13', rx: '2' }], ['path', { d: 'M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3' }]])
+/** `LinkIcon`: "Copy link" in menus (YAZ-6786). */
+const linkGlyph = () => glyph('15', '0 0 24 24', '2', [['path', { d: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7' }], ['path', { d: 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7' }]])
 /** `EyeIcon`: "Add to focus". */
 const eyeGlyph = () => glyph('14', '0 0 16 16', '1.2', [['path', { d: 'M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4z' }], ['circle', { cx: '8', cy: '8', r: '1.8' }]])
 /** `HeartIcon`: "Add to favorites". */
@@ -108,6 +111,8 @@ export interface LinkMenu {
   copyName?: () => void
   copyId?: () => void
   copyPath?: () => void
+  /** Portable shareable Docs link (YAZ-6786). */
+  copyLink?: () => void
   /** A web link's href. */
   copyAddress?: () => void
   favorite?: ListRow
@@ -144,7 +149,7 @@ export function linkMenuRows(menu: LinkMenu): MenuRow[] {
     row('Open in Explore', menu.openExplore),
     row('Show in sidebar', menu.showInSidebar, undefined, customizableGlyph('showInSidebar')),
   ])
-  group([row('Copy name and ID', menu.copyNameAndId), row('Copy name', menu.copyName), row('Copy ID', menu.copyId), row('Copy path', menu.copyPath, undefined, copyGlyph), row('Copy address', menu.copyAddress)])
+  group([row('Copy name and ID', menu.copyNameAndId), row('Copy name', menu.copyName), row('Copy ID', menu.copyId), row('Copy path', menu.copyPath, undefined, copyGlyph), row('Copy link', menu.copyLink, undefined, linkGlyph), row('Copy address', menu.copyAddress)])
   group([
     menu.focus === undefined ? null : { label: menu.focus.on ? 'Remove from focus' : 'Add to focus', run: menu.focus.run, icon: eyeGlyph },
     menu.favorite === undefined ? null : { label: menu.favorite.on ? 'Remove from favorites' : 'Add to favorites', run: menu.favorite.run, icon: heartGlyph },
@@ -164,7 +169,7 @@ export function linkMenuRows(menu: LinkMenu): MenuRow[] {
  * The place rows of a link whose target is there (YAZ-3740): `path` and the App doors it has. Both files and folders
  * get "Open in new window" (YAZ-6513, matching Sidebar YAZ-4778). Every one absent leaves its row out.
  */
-export function placeRows(path: string, actions: LinkActions | undefined, onNotice: (message: string) => void, copy?: (text: string) => Promise<void> | void): Pick<LinkMenu, 'openNewWindow' | 'showInSidebar' | 'copyPath' | 'favorite' | 'focus' | 'openIn'> {
+export function placeRows(path: string, actions: LinkActions | undefined, onNotice: (message: string) => void, copy?: (text: string) => Promise<void> | void): Pick<LinkMenu, 'openNewWindow' | 'showInSidebar' | 'copyPath' | 'copyLink' | 'favorite' | 'focus' | 'openIn'> {
   const a = actions ?? {}
   const lists = a.listState?.(path) ?? null
   const bind = (run: ((path: string) => void) | undefined) => (run === undefined ? undefined : () => run(path))
@@ -172,6 +177,7 @@ export function placeRows(path: string, actions: LinkActions | undefined, onNoti
     openNewWindow: bind(a.openNewWindow),
     showInSidebar: bind(a.showInSidebar),
     copyPath: () => copyText(path, 'path', onNotice, copy),
+    copyLink: () => void copyDocsLink({ path }, onNotice),
     favorite: lists === null || a.toggleFavorite === undefined ? undefined : { on: lists.favorite, run: () => a.toggleFavorite?.([path], lists.favorite) },
     focus: lists === null || a.toggleFocus === undefined ? undefined : { on: lists.focus, run: () => a.toggleFocus?.([path], lists.focus) },
     openIn: { vsCode: bind(a.openVsCode), defaultApp: bind(a.openDefault), reveal: bind(a.reveal) },

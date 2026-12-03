@@ -69,6 +69,7 @@ const openTabGlyph = (): (() => SVGElement) | undefined => {
 const exploreGlyph = () => menuGlyph([['polygon', { points: '12 2 2 7 12 12 22 7 12 2' }], ['polyline', { points: '2 17 12 22 22 17' }], ['polyline', { points: '2 12 12 17 22 12' }]])
 const moveFileGlyph = () => menuGlyph([['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }], ['path', { d: 'M12 18v-6' }], ['path', { d: 'm9 15 3-3 3 3' }]])
 const copyGlyph = () => menuGlyph([['rect', { x: '8', y: '8', width: '13', height: '13', rx: '2' }], ['path', { d: 'M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3' }]])
+const linkGlyph = () => menuGlyph([['path', { d: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7' }], ['path', { d: 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7' }]])
 const deleteGlyph = () => menuGlyph([['path', { d: 'M3 6h18' }], ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }], ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }]])
 
 /** Transaction meta allowing `moveToFile` to replace a selected inline drawing with its `![[...]]` embed. */
@@ -95,6 +96,8 @@ export interface InlineDrawingDeps {
   onOpenExplore?: (index: number, title?: string) => void
   /** Copies `<pagePath>:<line>` for the `index`-th (0-based) inline drawing block. */
   onCopyPath?: (index: number) => void
+  /** Copies a portable shareable Docs link for the `index`-th (0-based) inline drawing block (YAZ-6786). */
+  onCopyLink?: (index: number) => void
 }
 
 /** 0-based index of the inline drawing `code_block` at `targetPos` among all inline drawings in `doc`, or `-1`. */
@@ -482,6 +485,18 @@ export class InlineDrawingView implements NodeView {
               if (live === null) return
               const index = inlineDrawingIndexAt(this.view.state.doc, live.pos)
               if (index >= 0) this.deps.onCopyPath?.(index)
+            },
+          }
+        : null,
+      this.deps.onCopyLink !== undefined
+        ? {
+            label: 'Copy link',
+            icon: linkGlyph,
+            run: () => {
+              const live = this.liveNode()
+              if (live === null) return
+              const index = inlineDrawingIndexAt(this.view.state.doc, live.pos)
+              if (index >= 0) this.deps.onCopyLink?.(index)
             },
           }
         : null,

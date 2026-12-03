@@ -403,52 +403,57 @@ describe('the cases the checker named (YAZ-3632) and the fixed bugs', () => {
   })
 })
 
-describe('links across the vaults of a window (D14, D15, D16)', () => {
+describe('links across the vaults of a window (D14, YAZ-6786 D3 portable Docs links)', () => {
   const PLAN = '/w/plan.md'
+  const PLAN_DOCS_URL = 'https://docs.yaseenarshad.com/open#v=w&p=plan.md'
+  const BOARD_DOCS_URL = 'https://docs.yaseenarshad.com/open#v=w&p=Board.excalidraw'
   const workspace = () => {
     const other = createWikilinkCandidateSource()
     other.update([{ name: 'Plan', insert: 'Plan', label: 'Plan', path: PLAN }])
     const options = optionsFor('/v', '/v/a/today.md')
-    return { ...options, candidatesOf: (path: string) => (path.startsWith('/w/') ? other : path.startsWith('/v/') ? options.candidates : null) }
+    return { ...options, roots: ['/v', '/w'], candidatesOf: (path: string) => (path.startsWith('/w/') ? other : path.startsWith('/v/') ? options.candidates : null) }
   }
 
-  it('W3 a path of a page in another vault of the window is a relative link named after it; W4 over words, the words', async () => {
+  it('W3 a path of a page in another vault of the window writes a portable Docs link (never ../../other-vault/); W4 over words, keeps the words', async () => {
     const { crepe, view } = await mount('Next:\n\nRead the plan first.\n', workspace())
     atEnd(view)
     paste(view, PLAN)
     select(view, 'the plan')
     paste(view, PLAN)
-    expect(saved(crepe)).toBe('Next:[Plan](../../w/plan.md)\n\nRead [the plan](../../w/plan.md) first.')
+    expect(saved(crepe)).toBe(`Next:[Plan](${PLAN_DOCS_URL})\n\nRead [the plan](${PLAN_DOCS_URL}) first.`)
   })
 
-  it('YAZ-3778 D2: a pasted drawing in another vault gets its name as the link text, with no `.excalidraw`', () => {
+  it('YAZ-3778 D2 + YAZ-6786 D3: a pasted drawing in another vault gets its clean name and a portable Docs URL', () => {
     const other = createWikilinkCandidateSource()
     other.update([{ name: 'Board.excalidraw', insert: 'Board.excalidraw', label: 'Board', path: '/w/Board.excalidraw' }])
-    const options = { ...optionsFor('/v', '/v/a/today.md'), candidatesOf: (path: string) => (path.startsWith('/w/') ? other : null) }
-    expect(linkFor('/w/Board.excalidraw', options)).toBe('[Board](../../w/Board.excalidraw)')
+    const options = { ...optionsFor('/v', '/v/a/today.md'), roots: ['/v', '/w'], candidatesOf: (path: string) => (path.startsWith('/w/') ? other : null) }
+    expect(linkFor('/w/Board.excalidraw', options)).toBe(`[Board](${BOARD_DOCS_URL})`)
   })
 
-  it('"Embed" on a pasted board of another vault: a NEW embed, its view locked (YAZ-2571 round 7)', async () => {
+  it('cross-vault board paste offers Keep as path (never a broken https:// image embed)', async () => {
     const other = createWikilinkCandidateSource()
     other.update([{ name: 'Board.excalidraw', insert: 'Board.excalidraw', label: 'Board', path: '/w/Board.excalidraw' }])
-    const options = { ...optionsFor('/v', '/v/a/today.md'), candidatesOf: (path: string) => (path.startsWith('/w/') ? other : null) }
+    const options = { ...optionsFor('/v', '/v/a/today.md'), roots: ['/v', '/w'], candidatesOf: (path: string) => (path.startsWith('/w/') ? other : null) }
     const { crepe, view } = await mount('Next:\n', options)
     atEnd(view)
     paste(view, '/w/Board.excalidraw')
-    const embed = Array.from(document.querySelectorAll<HTMLButtonElement>('.path-paste-chip button')).find((b) => b.textContent === 'Embed')!
-    embed.click()
-    expect(saved(crepe)).toBe('Next:![Board|locked](../../w/Board.excalidraw)')
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.path-paste-chip button')).map((b) => b.textContent)
+    expect(buttons).toEqual(['Keep as path'])
+    expect(saved(crepe)).toBe(`Next:[Board](${BOARD_DOCS_URL})`)
   })
 
-  it('W1 a Markdown link into another vault of the window resolves; W2 one into a vault not in the window does not', () => {
+  it('W1 legacy relative links and Docs links into another vault of the window resolve; W2 one into a closed vault returns null', () => {
     const options = workspace()
     expect(hrefTarget('../../w/plan.md', options)).toBe(PLAN)
+    expect(hrefTarget(PLAN_DOCS_URL, options)).toBe(PLAN)
+    expect(hrefTarget('https://docs.yaseenarshad.com/open#r=org/v&id=YAZ-12', options)).toBe('/v/projects/roadmap-yaz-12.md')
     expect(hrefTarget('../../x/plan.md', options)).toBeNull()
+    expect(hrefTarget('https://docs.yaseenarshad.com/open#r=org/closed&id=CL-1', options)).toBeNull()
     expect(hrefTarget('../research/.folder.md', options)).toBe('/v/research')
     expect(hrefTarget('file://localhost/w/plan.md', options)).toBe(PLAN)
   })
 
-  it('R1 a full path set in the link box is saved relative; R2 a web address and a path outside the window are saved as typed', async () => {
+  it('R1 a full cross-vault path set in the link box becomes a portable Docs link; R2 a web address and an outside path stay as typed', async () => {
     const { crepe, view } = await mount('Plan here and site and else\n', workspace())
     const link = (words: string, href: string) => {
       select(view, words)
@@ -458,7 +463,7 @@ describe('links across the vaults of a window (D14, D15, D16)', () => {
     link('Plan', '/w/plan.md')
     link('site', 'https://milkdown.dev')
     link('else', '/x/else.md')
-    expect(saved(crepe)).toBe('[Plan](../../w/plan.md) here and [site](https://milkdown.dev) and [else](/x/else.md)')
+    expect(saved(crepe)).toBe(`[Plan](${PLAN_DOCS_URL}) here and [site](https://milkdown.dev) and [else](/x/else.md)`)
   })
 
   it('YAZ-3658 ⌘Z after Remove link puts an older full-path link back as it was', async () => {
@@ -469,7 +474,7 @@ describe('links across the vaults of a window (D14, D15, D16)', () => {
     expect(saved(crepe)).toBe('[Plan](/w/plan.md) here')
   })
 
-  it('R1 a file no tab can show is saved relative too', async () => {
+  it('R1 a file no tab can show in THIS vault is still saved relative', async () => {
     const { crepe, view } = await mount('Budget here\n', workspace())
     select(view, 'Budget')
     const { from, to } = view.state.selection
@@ -477,7 +482,7 @@ describe('links across the vaults of a window (D14, D15, D16)', () => {
     expect(saved(crepe)).toBe('[Budget](../finance/budget.zip) here')
   })
 
-  it('YAZ-3649 a full-path link that an outside edit writes, or that the caret types inside, stays as it is; a pasted one is saved relative', async () => {
+  it('YAZ-3649 a full-path link that an outside edit writes, or that the caret types inside, stays as it is; a pasted cross-vault link becomes a portable Docs link', async () => {
     const { crepe, view } = await mount('[Plan](/w/plan.md) here\n\nSecond line\n', workspace())
     expect(saved(crepe)).toBe('[Plan](/w/plan.md) here\n\nSecond line') // as loaded
     select(view, 'Plan', true)
@@ -489,6 +494,40 @@ describe('links across the vaults of a window (D14, D15, D16)', () => {
     expect(saved(crepe)).toContain('[and](/w/plan.md)') // an outside edit
     select(view, 'Second line', true)
     paste(view, ' x', '<a href="/w/plan.md">the plan</a>')
-    expect(saved(crepe)).toContain('[the plan](../../w/plan.md)') // a paste
+    expect(saved(crepe)).toContain(`[the plan](${PLAN_DOCS_URL})`) // a paste
+  })
+})
+
+describe('smart paste for portable Docs URLs (YAZ-6786 D3/D6)', () => {
+  const SAME_ID_URL = 'https://docs.yaseenarshad.com/open#r=org/v&id=YAZ-12'
+  const OTHER_CLOSED_URL = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-99'
+  const OTHER_PATH_URL = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&p=runbooks/deploy.md'
+
+  it('collapses a same-vault Docs URL to [[ID]]', async () => {
+    const { crepe, view } = await mount('Next:\n')
+    atEnd(view)
+    expect(paste(view, SAME_ID_URL, `<a href="${SAME_ID_URL}">Roadmap</a>`)).toBe(true)
+    expect(saved(crepe)).toBe('Next:[[YAZ-12]]')
+  })
+
+  it('pastes a closed-vault Docs URL with single-anchor text/html title hint (escaping brackets) with zero IPC', async () => {
+    const { crepe, view } = await mount('Next:\n')
+    atEnd(view)
+    expect(paste(view, OTHER_CLOSED_URL, `<a href="${OTHER_CLOSED_URL}">Deploy [Prod] Guide</a>`)).toBe(true)
+    expect(saved(crepe)).toBe(`Next:[Deploy \\[Prod\\] Guide](${OTHER_CLOSED_URL})`)
+  })
+
+  it('ignores text/html when href does not match or multiple anchors exist, falling back to docsLinkItemLabel', async () => {
+    const { crepe, view } = await mount('Next:\n')
+    atEnd(view)
+    paste(view, OTHER_PATH_URL, '<a href="https://evil.example">Spoofed</a>')
+    expect(saved(crepe)).toBe(`Next:[deploy](${OTHER_PATH_URL})`)
+  })
+
+  it('preserves selected words when pasting a Docs URL over a selection', async () => {
+    const { crepe, view } = await mount('Check the runbook first.\n')
+    select(view, 'the runbook')
+    paste(view, OTHER_CLOSED_URL, `<a href="${OTHER_CLOSED_URL}">Deploy Guide</a>`)
+    expect(saved(crepe)).toBe(`Check [the runbook](${OTHER_CLOSED_URL}) first.`)
   })
 })

@@ -328,7 +328,8 @@ function installBridge(state: AppState, identity: IdentityFixture, files: Record
   // The board gestures (YAZ-3037): Export Excalidraw Drawing… is the one App routes itself during a review.
   const menuExportDrawing = new Set<() => void>()
   const menuShareLink = new Set<() => void>()
-  const linkOpenFile = new Set<(path: string) => void>()
+  const linkOpenFile = new Set<(payload: string | { path: string; cardId?: string; drawingIndex?: number; line?: number }) => void>()
+  const linkRecovery = new Set<(req: import('@shared/links').DocsLinkRecoveryRequest) => void>()
   const linkNotice = new Set<(message: string) => void>()
   const linkTakeTab = new Set<(tab: MovedTab) => void>()
   // Another window's tab board (YAZ-3343 D3, D10, D13): it picks, closes or sends this window's tabs by ref.
@@ -516,10 +517,19 @@ function installBridge(state: AppState, identity: IdentityFixture, files: Record
       onCanvasBackground: vi.fn(() => () => undefined),
     },
     link: {
-      onOpenFile: vi.fn((l: (path: string) => void) => {
+      onOpenFile: vi.fn((l: (payload: string | { path: string; cardId?: string; drawingIndex?: number; line?: number }) => void) => {
         linkOpenFile.add(l)
         return () => linkOpenFile.delete(l)
       }),
+      onRecovery: vi.fn((l: (req: import('@shared/links').DocsLinkRecoveryRequest) => void) => {
+        linkRecovery.add(l)
+        return () => linkRecovery.delete(l)
+      }),
+      copy: vi.fn(async (req: { path: string }) => ({ url: `https://docs.yaseenarshad.com/open#v=v&p=${encodeURIComponent(req.path)}`, title: 'Doc' })),
+      openDocsUrl: vi.fn(async () => undefined),
+      openPathInVault: vi.fn(async () => undefined),
+      syncAndRetry: vi.fn(async () => ({ ok: true })),
+      pickFolderAndRetry: vi.fn(async () => ({ ok: true })),
       onNotice: vi.fn((l: (message: string) => void) => {
         linkNotice.add(l)
         return () => linkNotice.delete(l)
@@ -708,7 +718,8 @@ function installBridge(state: AppState, identity: IdentityFixture, files: Record
     emitZoom: (step: ZoomStep) => menuZoom.forEach((l) => l(step)),
     emitExportDrawing: () => menuExportDrawing.forEach((l) => l()),
     emitShareLink: () => menuShareLink.forEach((l) => l()),
-    emitLinkOpenFile: (path: string) => linkOpenFile.forEach((l) => l(path)),
+    emitLinkOpenFile: (payload: string | { path: string; cardId?: string; drawingIndex?: number; line?: number }) => linkOpenFile.forEach((l) => l(payload)),
+    emitRecovery: (req: import('@shared/links').DocsLinkRecoveryRequest) => linkRecovery.forEach((l) => l(req)),
     emitLinkNotice: (message: string) => linkNotice.forEach((l) => l(message)),
     emitTakeTab: (tab: MovedTab) => linkTakeTab.forEach((l) => l(tab)),
     emitFocusTab: (ref: TabRef) => linkFocusTab.forEach((l) => l(ref)),
@@ -8602,17 +8613,50 @@ describe('App after a memory reload (YAZ-3737 D4, D12)', () => {
   })
 })
 
-describe('a ghost of a focus folder (YAZ-4460 F6; YAZ-4477)', () => {
+describe('a ghost of a focus folder (YAZ-4460 F6; YAZ-4477; updated YAZ-6786 D3)', () => {
   // The sidebar's FocusFolderList hands a ghost's click to `onAddVaultFor` (FocusFolderList.test.tsx); this is App's half.
-  it('a ghost of a vault this Mac knows asks to add that vault, as a link does; one of a vault it does not know says so', async () => {
-    const { el } = await mount({ ...defaultAppState(), recents: [recent('/v', 2), recent('/o', 1)] }, { id: 'w1', root: '/v', file: null, tabs: [] })
+  // D3: routes directly to target vault's Vault App Shim / window via `link.openPathInVault` instead of prompting "Add vault to this window?".
+  it('a ghost of a vault this Mac knows routes via link.openPathInVault with no add-vault modal; one of an unknown vault shows a notice', async () => {
+    const { bridge, el } = await mount({ ...defaultAppState(), recents: [recent('/v', 2), recent('/o', 1)] }, { id: 'w1', root: '/v', file: null, tabs: [] })
     const sidebar = captured.sidebar as unknown as { onAddVaultFor?: (vault: string, rel: string) => void }
     await act(async () => sidebar.onAddVaultFor?.('o', 's.md'))
-    expect(el.querySelector('#confirm-add-vault-for-link-text')?.textContent).toContain('This file (s) is not in this vault. It is in another vault (o)')
-    await act(async () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Cancel')?.click())
+    expect(el.querySelector('#confirm-add-vault-for-link-text')).toBeNull()
+    expect(bridge.link.openPathInVault).toHaveBeenCalledExactlyOnceWith({ path: '/o/s.md', rootOverride: '/o' })
     await act(async () => sidebar.onAddVaultFor?.('zz', 'q.md'))
     expect(el.querySelector('#confirm-add-vault-for-link-text')).toBeNull()
     expect(el.querySelector('.link-notice')?.textContent).toContain('This item is in the vault "zz", which this Mac does not know. Open that folder first.')
+  })
+})
+
+describe('portable Docs links in App (YAZ-6786 D2, D5B)', () => {
+  it('⌥⇧⌘C copies a portable Docs link for the active file via bridge.link.copy', async () => {
+    const { bridge, el } = await mount(defaultAppState(), { id: 'w1', root: '/v', file: '/v/a.md', tabs: ['/v/a.md'] })
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', metaKey: true, altKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    expect(bridge.link.copy).toHaveBeenCalledExactlyOnceWith({ path: '/v/a.md' })
+    expect(el.querySelector('.link-notice')?.textContent).toContain('Copied link')
+  })
+
+  it('onOpenLanding opens an inline drawing tab when drawingIndex is set, and onRecovery mounts DocsLinkRecoverySheet', async () => {
+    const { emitLinkOpenFile, emitRecovery, el } = await mount(defaultAppState(), { id: 'w1', root: '/v', file: '/v/a.md', tabs: ['/v/a.md'] })
+    await act(async () => {
+      emitLinkOpenFile({ path: '/v/a.md', drawingIndex: 1 })
+    })
+    expect(el.querySelectorAll('[role="tab"]').length).toBeGreaterThanOrEqual(2)
+
+    await act(async () => {
+      emitRecovery({
+        kind: 'missing-vault',
+        url: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-12',
+        target: { vault: { kind: 'repo', repo: 'demandkit/ops' }, item: { kind: 'id', id: 'OPS-12' } },
+        vaultLabel: 'ops',
+        repo: 'demandkit/ops',
+        itemLabel: 'OPS-12',
+      })
+    })
+    expect(el.querySelector('#docs-link-recovery-text')?.textContent).toContain('Vault ops is not open in Yaseen Docs on this Mac.')
   })
 })
 

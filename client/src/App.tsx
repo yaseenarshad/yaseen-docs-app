@@ -34,7 +34,9 @@ import { playGestureSound } from './lib/gestureSound'
 import { beginSidebarResize, useSidebarMotion } from './sidebar/sidebarMotion'
 import { dropIndex } from './lib/dragSlot'
 import { buildViewOnlyCatalog, movedCatalog, type ViewOnlyCatalog } from './links/viewOnlyCatalog'
-import { ownsCopyPathHotkey } from './lib/copyPathHotkey'
+import type { DocsLinkRecoveryRequest, OpenFileLanding } from '@shared/links'
+import { ownsCopyLinkHotkey, ownsCopyPathHotkey } from './lib/copyPathHotkey'
+import { copyDocsLink } from './lib/copyDocsLink'
 import { copyPathWithInlineSupport } from './lib/inlinePath'
 import { fileClipboardVerb } from './lib/fileClipboardHotkey'
 import { focusOpenDocument, giveFocusBack } from './lib/focusHandoff'
@@ -70,6 +72,7 @@ import { clearRetitleHint, hintRetitle } from './lib/indexFeed'
 import { fetchTree, latestTree, onTree } from './lib/treeFeed'
 import { flushWindow } from './lib/windowFlush'
 import { ConfirmSheet } from './components/ConfirmSheet'
+import { DocsLinkRecoverySheet } from './components/DocsLinkRecoverySheet'
 import { setLanguageHelpers } from './code/languageHelpers'
 import { setCellNoteButtonSetting } from './editor/table/timeFormatSetting'
 import { setAppTableLook, setVaultTableLook, tableLookKey, tableLookVars } from './editor/table/tableLook'
@@ -83,7 +86,7 @@ import { applyMenuIcons } from './views/view/menuIconsStore'
 import { moveExploreRecent, rememberExploreRecent } from './explore/exploreRecents'
 import type { ExploreRequest } from './explore/layers'
 import { CARD_FORMATS_OPEN, cardFormatsOpenIn, setCardFormatHints, type CardFormatsOpenRequest } from './editor/card/cardFormatHint'
-import { CARD_OPEN, CARD_PREVIEW, type CardOpenRequest, type CardPlace, type CardPreviewRequest } from './editor/card/cardOpen'
+import { CARD_OPEN, CARD_PREVIEW, landOnCard, type CardOpenRequest, type CardPlace, type CardPreviewRequest } from './editor/card/cardOpen'
 import type { SearchVault } from './search/useSearchResults'
 import { dropHistoryPaths, renameHistoryPaths } from './views/view/valueHistory'
 import { setTypingArrows } from './editor/typingArrows'
@@ -722,23 +725,31 @@ export function App() {
     }
     ask.resolve(choice !== false)
   }, [scopeOf])
-  /** A link to a page of a vault the app knows but this window does not show (YAZ-3609 D21): the sheet that asks to add it. */
-  const [addAsk, setAddAsk] = useState<{ root: string; path: string; background: boolean } | null>(null)
-  const askToAdd = useCallback((path: string, background: boolean): boolean => {
+  /** Actionable Sync / Folder recovery sheet pushed by main for missing Docs-link targets (YAZ-6786 D2). */
+  const [docsLinkRecovery, setDocsLinkRecovery] = useState<DocsLinkRecoveryRequest | null>(null)
+  /**
+   * Routes a legacy local-path link belonging to a known vault not open in this window directly
+   * to that vault's Vault App Shim / window (YAZ-6786 D3, replacing legacy `askToAdd` modal).
+   */
+  const openInOtherVault = useCallback((path: string): boolean => {
     if (rootOfPath(live.current.roots, path) !== null) return false
     const root = rootOfPath(storage.listVaults().map((vault) => vault.path), path)
     if (root === null) return false
-    setAddAsk({ root, path, background })
+    void api.link.openPathInVault({ path, rootOverride: root }).catch((err: unknown) => {
+      notify(`Could not open link: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    })
     return true
-  }, [])
+  }, [notify])
   /**
-   * A focus folder's ghost (YAZ-4460 F6): an item of a vault this window does not show, by that vault's folder name. A
-   * vault this Mac knows by that name gets the link pills' sheet, "Add vault to this window"; an unknown one a notice.
+   * A focus folder's ghost (YAZ-4460 F6, updated by YAZ-6786 D3): an item of a vault this window does not show,
+   * by that vault's folder name. Routes straight to that vault's Vault App Shim / window via main.
    */
   const addVaultFor = useCallback((vault: string, rel: string): void => {
     const root = storage.listVaults().map((known) => known.path).find((path) => path.slice(path.lastIndexOf('/') + 1) === vault)
     if (root === undefined) return notify(`This item is in the vault "${vault}", which this Mac does not know. Open that folder first.`, 'error')
-    setAddAsk({ root, path: `${root}/${rel}`, background: false })
+    void api.link.openPathInVault({ path: `${root}/${rel}`, rootOverride: root }).catch((err: unknown) => {
+      notify(`Could not open item: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    })
   }, [notify])
   /** The name of the window's vault that holds `path`, as the sidebar shows it, or null (YAZ-3609 D22): a pill into another vault says which. */
   const vaultOf = useCallback((path: string) => {
@@ -753,7 +764,7 @@ export function App() {
     return now.roots.flatMap((vault, i) => (hasLetters(now.vaults[i]?.wikilinks.letters ?? [], letters) ? [now.vaults[i]?.name ?? storage.vaultName(vault)] : []))
   }, [])
   const idLetters = vaults.map((scope) => scope?.wikilinks.letters.join(' ') ?? '').join('\n')
-  const vaultLinks = useMemo(() => ({ candidatesOf, askToAdd, roots, names: vaultNames, vaultOf, vaultsOfLetters, letters: idLetters }), [candidatesOf, askToAdd, roots, vaultNames, vaultOf, vaultsOfLetters, idLetters])
+  const vaultLinks = useMemo(() => ({ candidatesOf, openInOtherVault, roots, names: vaultNames, vaultOf, vaultsOfLetters, letters: idLetters }), [candidatesOf, openInOtherVault, roots, vaultNames, vaultOf, vaultsOfLetters, idLetters])
   /** The scope of the ACTIVE tab's vault (R3, R4, R10); with no tab open, the first vault's. */
   const active = file === null || inAppVault(file) ? first : scopeOf(file)
   /**
@@ -2819,7 +2830,15 @@ export function App() {
     toggleSidebar, changeLens, openPage, openBatch, activateTab: activate, titleOf: (p, n) => n ?? nameOf(p),
     leaveChrome: () => { setOverview(OVERVIEW_CLOSED); setInboxFront(false) }, closeTabs: (ids, moved) => (now.current.phase === 'open' ? closeUnderOverview(ids, moved) : closeTabs(ids, moved)),
   }))
-  useLinkEvents({ onOpenFile: openPage, onNotice: notify, onTakeTab: takeTab, onFocusTab: focusTabHere, onCloseTabs: closeTabsHere, onSendTab: sendTabHere, onSetRoots: setRootsHere, onPopOutTab: popOutTabHere, onAddVaultAndTake: addVaultAndTakeHere, onHighlightTab: highlightTabHere, onTabAction: tabActionHere, onOpenFromFiles: openFromFiles, onTakeInbox: takeInbox, onOpenTarget: openTarget, onSidebarStart: applySidebarStart })
+  const openLanding = useCallback((landing: OpenFileLanding) => {
+    if (landing.drawingIndex !== undefined) {
+      openInlineDrawingByPath(landing.path, landing.drawingIndex, false)
+      return
+    }
+    if (landing.cardId !== undefined) landOnCard(landing.path, landing.cardId)
+    openPage(landing.path)
+  }, [openInlineDrawingByPath, openPage])
+  useLinkEvents({ onOpenFile: openPage, onOpenLanding: openLanding, onRecovery: setDocsLinkRecovery, onNotice: notify, onTakeTab: takeTab, onFocusTab: focusTabHere, onCloseTabs: closeTabsHere, onSendTab: sendTabHere, onSetRoots: setRootsHere, onPopOutTab: popOutTabHere, onAddVaultAndTake: addVaultAndTakeHere, onHighlightTab: highlightTabHere, onTabAction: tabActionHere, onOpenFromFiles: openFromFiles, onTakeInbox: takeInbox, onOpenTarget: openTarget, onSidebarStart: applySidebarStart })
   /** This window's card let go on the tab strip (YAZ-3808 D1): its tab moves to the slot, as a drag along the strip does. */
   const moveBoardCardToSlot = useCallback((id: string, slot: number) => {
     const from = now.current.tabs.findIndex((t) => t.id === id)
@@ -3008,11 +3027,21 @@ export function App() {
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!ownsCopyPathHotkey(event, hotkeysRef.current)) return
+      const isPath = ownsCopyPathHotkey(event, hotkeysRef.current)
+      const isLink = !isPath && ownsCopyLinkHotkey(event, hotkeysRef.current)
+      if (!isPath && !isLink) return
       const selected = sidebarSelection.current
       // A row of the new tab page that has the keyboard focus is what the user looks at (YAZ-2663 D9):
       // no page is on show there, and the page has no selection of its own, so that row is the answer first.
       const onPage = document.activeElement instanceof HTMLElement ? (document.activeElement.closest<HTMLElement>('.start__row')?.dataset.path ?? null) : null
+      if (isLink) {
+        const target = onPage ?? (selected.size === 1 ? (orderedSelection(selected, document.querySelector('.sidebar__body'))[0] ?? null) : selected.size > 1 ? null : pageOnShow)
+        if (target === null) return
+        event.preventDefault()
+        const activeInlineIdx = onPage === null && selected.size === 0 ? tabs.find((t) => t.id === activeTab)?.inlineDrawing : undefined
+        void copyDocsLink({ path: target, ...(activeInlineIdx !== undefined ? { drawingIndex: activeInlineIdx } : {}) }, notify)
+        return
+      }
       const text = onPage ?? (selected.size > 0 ? orderedSelection(selected, document.querySelector('.sidebar__body')).join('\n') : pageOnShow)
       if (text === null) return
       event.preventDefault()
@@ -3021,7 +3050,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pageOnShow, tabs, activeTab])
+  }, [pageOnShow, tabs, activeTab, notify])
 
   /**
    * ⌘C / ⌘X / ⌘V for the sidebar's FILE clipboard (D6 amended, YAZ-1674) — ⌘⇧C's sibling in every
@@ -4803,24 +4832,8 @@ export function App() {
           onCancel={() => setKillAsk(null)}
         />
       )}
-      {/* A link into a vault this window does not show (YAZ-3609 D21): add it, then open the page as the click asked. */}
-      {addAsk !== null && (
-        <ConfirmSheet
-          labelId="confirm-add-vault-for-link-text"
-          // The vault's name is in the text, in brackets; the button says the same thing for every vault, however long its name (Yaseen, D21).
-          text={`This file (${stripExt(basename(addAsk.path))}) is not in this vault. It is in another vault (${storage.vaultName(addAsk.root)}), which is not open in this window. Add that vault to open the file in a tab?`}
-          confirmLabel="Add vault to this window"
-          focusConfirm
-          onConfirm={() => {
-            const ask = addAsk
-            setAddAsk(null)
-            void addVault(ask.root).then((added) => {
-              if (added) (ask.background ? openBackground : openLink)(ask.path)
-            })
-          }}
-          onCancel={() => setAddAsk(null)}
-        />
-      )}
+      {/* Actionable Sync / Folder recovery sheet when a Docs link target or vault is missing locally (YAZ-6786 D2). */}
+      {docsLinkRecovery !== null && <DocsLinkRecoverySheet req={docsLinkRecovery} onClose={() => setDocsLinkRecovery(null)} />}
       {homeAsk !== null && (
         <Suspense fallback={null}>
           <FolderHomeSheet

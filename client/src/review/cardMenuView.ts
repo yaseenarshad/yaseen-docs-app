@@ -32,6 +32,8 @@ export interface CardMenuDoors {
   locked?: boolean
   copyId: string | null
   copyLink?: boolean
+  /** Copy portable shareable HTTPS Docs link to this card (YAZ-6786 D5C Option 1). */
+  copyWebLink?: boolean
   /** Reset history (the card's reviews, by typing first); the Inbox has none. */
   reset?: boolean
   unit?: (text: string) => string
@@ -69,6 +71,7 @@ export function cardMenuOf(d: CardMenuDoors): CardMenuItem[][] {
     locked: d.locked,
     copyId: d.copyId,
     copyLink: d.copyLink,
+    copyWebLink: d.copyWebLink,
     shareFriend: d.shareFriend !== undefined,
     reset: d.reset,
     unit: d.unit,
@@ -106,6 +109,9 @@ export function runCardMenuItem(item: CardMenuItem, d: CardMenuDoors): void {
       return
     case 'copy-link':
       if (id !== null) void import('../editor/linkMenu').then(({ copyText }) => copyText(`[[${id}]]`, 'card link', d.onNotice, undefined, true))
+      return
+    case 'copy-web-link':
+      if (d.path != null) void import('../lib/copyDocsLink').then(({ copyDocsLink }) => copyDocsLink({ path: d.path!, ...(id !== null ? { cardId: id } : {}) }, d.onNotice))
       return
     case 'share-friend':
       return d.shareFriend?.()

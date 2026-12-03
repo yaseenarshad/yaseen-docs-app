@@ -201,6 +201,9 @@ export function CardPane({ card, path, vault, editing, onEditDone, select, doors
       pagePath: path,
       candidates: vault.wikilinkCandidates,
       candidatesOf: (target: string) => refs.current.vaultLinks?.candidatesOf(target) ?? null,
+      get roots() {
+        return refs.current.vaultLinks?.roots
+      },
     }
     const wikilinkNav: WikilinkNav = {
       ...r.pageActions,
@@ -217,7 +220,11 @@ export function CardPane({ card, path, vault, editing, onEditDone, select, doors
     }
     const markdownLinkNav: MarkdownLinkNav = {
       ...r.pageActions,
-      open: (href) => api.shell.openLink({ href, sourcePath: path }),
+      open: (href) => {
+        const target = hrefPath(href, path)
+        if (target !== null && refs.current.vaultLinks?.openInOtherVault?.(target) === true) return
+        return api.shell.openLink({ href, sourcePath: path })
+      },
       inApp: (href) => hrefTarget(href, linkPlace),
       openPath: (target, where) =>
         where === 'explore'
@@ -225,10 +232,6 @@ export function CardPane({ card, path, vault, editing, onEditDone, select, doors
           : refs.current.doors.openTab(target, where),
       exploreClick: r.exploreClick === undefined ? undefined : () => refs.current.exploreClick?.() ?? false,
       hotkeys: hotkeysNow,
-      elsewhere: (href, background) => {
-        const target = hrefPath(href, path)
-        return target !== null && (refs.current.vaultLinks?.askToAdd(target, background) ?? false)
-      },
       vaultPath: (href) => vaultHref(href, linkPlace),
       icon: (target, folder) => fileIconDecoration(refs.current.icons, target, folder),
       vaultTag: (target) => (rootOfPath([vault.root], target) !== null ? null : (refs.current.vaultLinks?.vaultOf(target) ?? null)),
@@ -250,7 +253,7 @@ export function CardPane({ card, path, vault, editing, onEditDone, select, doors
         const followHref = (href: string, where: LinkWhere) => {
           const inApp = markdownLinkNav.inApp?.(href) ?? null
           if (inApp !== null && markdownLinkNav.openPath !== undefined) markdownLinkNav.openPath(inApp, where)
-          else if (markdownLinkNav.elsewhere?.(href, where === 'backgroundTab') !== true) void markdownLinkNav.open(href)
+          else void markdownLinkNav.open(href)
         }
         rows = linkMenuRows(markdownLinkMenuOf(hit.href, markdownLinkNav, followHref))
       }

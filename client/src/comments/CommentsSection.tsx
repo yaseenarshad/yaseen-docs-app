@@ -400,9 +400,9 @@ export function CommentsSection({ file, order, onChangeOrder, root = null }: Com
     )
   }
 
-  /** A link in a rendered body: through the shell, the editor's way — a click must never navigate the app window. */
+  /** A link in a rendered body or titleless comment summary: through the shell, the editor's way — a click must never navigate the app window. */
   const onClick = (e: React.MouseEvent<HTMLElement>): void => {
-    const a = (e.target as Element).closest('.comments__body a[href]')
+    const a = (e.target as Element).closest('.comments__body a[href], .comments__summary a[href]')
     if (a === null) return
     e.preventDefault()
     const href = a.getAttribute('href') ?? ''

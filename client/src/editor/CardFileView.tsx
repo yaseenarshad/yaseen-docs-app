@@ -440,6 +440,7 @@ export function CardFileView({ file, root, wikilinks, wikilinkCandidates, viewOn
       upNext: reviewOn,
       copyId: id,
       copyLink: true,
+      copyWebLink: true,
       reset: true,
       unit,
       change: (c) => void writes.changeLine(c),

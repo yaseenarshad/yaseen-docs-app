@@ -73,6 +73,7 @@ import type { WikilinkResolveSource } from '../editor/wikilink/wikilinkPlugin'
 import type { ViewOnlyLinkSource } from '../editor/wikilink/viewOnlyLinkSource'
 import { fileIconDecoration, IconsContext } from '../sidebar/FileIcon'
 import { BacklinksSection } from '../links/BacklinksSection'
+import { copyDocsLink } from '../lib/copyDocsLink'
 import { savedFirst } from '../lib/renameContinuity'
 import { resolveInlineCopyPath } from '../lib/inlinePath'
 import { storage } from '../lib/storage'
@@ -447,6 +448,9 @@ export function ExplorePage({ path, mode, gone = 0, title, idInTitle = false, va
         onCopyPath: (index) => {
           void resolveInlineCopyPath({ kind: 'drawing', page: path, index }).then((p) => copyText(p, 'path', (m) => doors.current.onNotice(m)))
         },
+        onCopyLink: (index) => {
+          void copyDocsLink({ path, root, drawingIndex: index }, (m) => doors.current.onNotice(m))
+        },
         onOpenExplore: (index) => doors.current.onOpenLink(inlineDrawingRowPath(path, index)),
         ...(canOpenDrawingTab && {
           onOpenInTab: (index, background) => doors.current.onOpenInlineDrawingTab?.(path, index, background),
@@ -461,6 +465,7 @@ export function ExplorePage({ path, mode, gone = 0, title, idInTitle = false, va
         open: (href) => api.shell.openLink({ href, sourcePath: path }),
         inApp: (href) => hrefTarget(href, place),
         openPath: open,
+        icon: (target, folder) => fileIconDecoration(icons, target, folder),
         onNotice: (m) => doors.current.onNotice(m),
       },
       // Pictures resolve against the page's folder, as in its page (YAZ-1656).

@@ -841,7 +841,7 @@ describe('page links (YAZ-4039)', () => {
       links.hostLinks.onContextMenu?.(hit, new MouseEvent('contextmenu', { clientX: 40, clientY: 20 }))
     })
     const rows = [...container.querySelectorAll('.ctx-menu--editor .ctx-menu__item')].map((row) => row.textContent)
-    expect(rows).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path'])
+    expect(rows).toEqual(['Open', 'Open in new tab', 'Copy name', 'Copy path', 'Copy link'])
     expect(links.hostLinks.onPointerDown?.(hit, new PointerEvent('pointerdown', { metaKey: true }))).toBe(true)
     expect(onOpenLinkBackground).toHaveBeenCalledWith('/vault/Known.md')
   })

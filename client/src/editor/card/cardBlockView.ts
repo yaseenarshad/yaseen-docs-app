@@ -774,6 +774,7 @@ export class CardBlockView implements NodeView {
       path: this.path,
       locked: !this.canChangeLine,
       copyId: id,
+      copyWebLink: this.path !== null,
       reset: true,
       change: (change) => this.change(change),
       onNotice: this.deps.onNotice ?? (() => {}),

@@ -339,7 +339,7 @@ describe('YAZ-6470 #5: Explore Search inline right-click menus and toTab card la
     })
     const menuItems = [...document.querySelectorAll<HTMLElement>('.ctx-menu [role="menuitem"]')]
     const labels = menuItems.map((m) => m.textContent?.trim())
-    expect(labels).toEqual(['Open in Explore', 'Show in page', 'Open in new tab', 'Copy path', 'Open in'])
+    expect(labels).toEqual(['Open in Explore', 'Show in page', 'Open in new tab', 'Copy path', 'Copy link', 'Open in'])
     expect(labels).not.toContain('Rename file')
 
     // Copy path resolves <pagePath>:<line>
@@ -357,7 +357,7 @@ describe('YAZ-6470 #5: Explore Search inline right-click menus and toTab card la
     })
     const menuItems = [...document.querySelectorAll<HTMLElement>('.ctx-menu [role="menuitem"]')]
     const labels = menuItems.map((m) => m.textContent?.trim())
-    expect(labels).toEqual(['Open in Explore', 'Open card', 'Open in new tab', 'Copy path', 'Copy card ID', 'Copy card link', 'Open in'])
+    expect(labels).toEqual(['Open in Explore', 'Open card', 'Open in new tab', 'Copy path', 'Copy card ID', 'Copy card link', 'Copy web link', 'Open in'])
     expect(labels).not.toContain('Rename file')
 
     act(() => menuItems.find((m) => m.textContent?.trim() === 'Open card')!.click())
@@ -397,7 +397,7 @@ describe('YAZ-6470 #5: Explore Search inline right-click menus and toTab card la
       head.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 40 }))
     })
     const labels = [...document.querySelectorAll<HTMLElement>('.ctx-menu [role="menuitem"]')].map((m) => m.textContent?.trim())
-    expect(labels).toEqual(['Show in page', 'Open in new tab', 'Copy path', 'Open in'])
+    expect(labels).toEqual(['Show in page', 'Open in new tab', 'Copy path', 'Copy link', 'Open in'])
     expect(labels).not.toContain('Rename file')
   })
 })

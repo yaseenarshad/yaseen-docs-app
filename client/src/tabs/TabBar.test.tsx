@@ -840,7 +840,7 @@ describe('TabBar right-click menu (YAZ-922)', () => {
     expect(menu?.getAttribute('role')).toBe('menu')
     expect(menu?.style.left).toBe('120px')
     expect(menu?.style.top).toBe('42px')
-    expect(items(el).map((b) => b.textContent)).toEqual(['Show in sidebar', 'Copy path', 'Reveal in Finder', 'Open in VS Code'])
+    expect(items(el).map((b) => b.textContent)).toEqual(['Show in sidebar', 'Copy path', 'Copy link', 'Reveal in Finder', 'Open in VS Code'])
   })
 
   it('Show in sidebar targets the right-clicked inactive tab, closes the menu, and never activates it', () => {
@@ -889,13 +889,13 @@ describe('TabBar right-click menu (YAZ-922)', () => {
     expect(menuOf(el)).toBeNull()
   })
 
-  it('"Copy path" is a tab\'s one copy item, a page\'s and a folder\'s: nothing else is named Copy — no "Copy ID" (YAZ-2420 D22, D31)', async () => {
+  it('Copy path and Copy link are a tab\'s copy items, a page\'s and a folder\'s: no "Copy ID" (YAZ-2420 D22, D31; YAZ-6786 D5A)', async () => {
     vi.mocked(api.tree).mockResolvedValueOnce({ root: '/one', tree: [{ type: 'dir', name: 'Projects', path: '/one/Projects', children: [] }], generatedAt: 1 })
     await fetchTree('/one')
     const el = mount({ ...props, roots: ['/one'], tabs: ['/one/Page.md', '/one/Projects'] })
     for (const i of [0, 1]) {
       rightClick(tabAt(el, i))
-      expect(items(el).map((b) => b.textContent).filter((label) => label?.startsWith('Copy'))).toEqual(['Copy path'])
+      expect(items(el).map((b) => b.textContent).filter((label) => label?.startsWith('Copy'))).toEqual(['Copy path', 'Copy link'])
     }
   })
 
@@ -906,20 +906,20 @@ describe('TabBar right-click menu (YAZ-922)', () => {
     rightClick(tabAt(el, 1))
     expect(listState).toHaveBeenCalledExactlyOnceWith('/vault/sub/Deep Page.md')
     const labels = items(el).map((b) => b.textContent)
-    expect(labels).toEqual(['Show in sidebar', 'Copy path', 'Add to focus', 'Remove from favorites', 'Reveal in Finder', 'Open in VS Code'])
+    expect(labels).toEqual(['Show in sidebar', 'Copy path', 'Copy link', 'Add to focus', 'Remove from favorites', 'Reveal in Finder', 'Open in VS Code'])
     expect(labels.indexOf('Add to focus')).toBe(labels.indexOf('Remove from favorites') - 1)
-    act(() => items(el)[2]?.click())
+    act(() => items(el)[3]?.click())
     expect(onToggleFocus).toHaveBeenCalledExactlyOnceWith(['/vault/sub/Deep Page.md'], false)
     expect(menuOf(el)).toBeNull()
     rightClick(tabAt(el, 1))
-    act(() => items(el)[3]?.click())
+    act(() => items(el)[4]?.click())
     expect(onToggleFavorite).toHaveBeenCalledExactlyOnceWith(['/vault/sub/Deep Page.md'], true)
   })
 
   it('a tab menu has no review item: a card is turned off on the card (YAZ-4967, D6)', () => {
     const el = mount(props)
     rightClick(tabAt(el, 1))
-    expect(items(el).map((b) => b.textContent)).toEqual(['Show in sidebar', 'Copy path', 'Reveal in Finder', 'Open in VS Code'])
+    expect(items(el).map((b) => b.textContent)).toEqual(['Show in sidebar', 'Copy path', 'Copy link', 'Reveal in Finder', 'Open in VS Code'])
   })
 
   it('the menu retargets: right-clicking another tab copies THAT tab\'s path', () => {

@@ -21,7 +21,7 @@ import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { readFile as readRaw, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import {
   addComment,
   deleteComment,
@@ -36,14 +36,14 @@ import {
 } from '@shared/comments'
 import { alsoIn } from '@shared/alsoIn'
 import { dailyPageName } from '@shared/dailyPage'
-import { fileLink } from '@shared/links'
+import { buildDocsLink, fileLink, isSafeRelPath, isValidItemId, type DocsItemRef, type DocsLinkTarget, type DocsVaultRef } from '@shared/links'
 import type { FoundPage } from '@shared/pageBirth'
 import { newestFile } from '@shared/settingsSync'
 import { folderBlocks } from '@shared/folderValues'
 import { parseFrontmatter, splitFrontmatter } from '@shared/frontmatter'
-import { PAGE_ID_KEY, canonicalPageId, isNumberId, vaultPageId } from '@shared/pageId'
+import { PAGE_ID_KEY, canonicalPageId, isNumberId, isPageId, vaultPageId } from '@shared/pageId'
 import { keyFold } from '@shared/propertyKeys'
-import { cardBlock, cardTime, cardTitleOf, changeCard, isCardPropertyName, pageCards, withCardNext, withCardNoTitle, withCardProperty, withCardTitle, type CardLine, type CardPropertyScalar, type CardPropertyValue } from '@shared/cardLine'
+import { cardBlock, cardIdOf, cardTime, cardTitleOf, changeCard, isCardPropertyName, pageCards, withCardNext, withCardNoTitle, withCardProperty, withCardTitle, type CardLine, type CardPropertyScalar, type CardPropertyValue } from '@shared/cardLine'
 import { inLineEnds, withLf } from '@shared/lineEnds'
 import { cardQueue, cardState } from '@shared/cardSchedule'
 import { cardFileContent, cardFileName, isCardFileContent } from '@shared/cardFileFormat'
@@ -58,6 +58,7 @@ import { CARD_SKILL_DIR } from '../main/cardSkill'
 import { BridgeFailure, fsCall, requireMarkdownFile } from '../main/fs/fsUtils'
 import { createFile } from '../main/fs/create'
 import { readFile } from '../main/fs/file'
+import { repoOfRemote } from '../main/git/repoOfRemote'
 import { dailyPage, vaultDailySettings } from '../main/pages/daily'
 import { readVaultSettingsFile, vaultNewPlacesSettings, vaultRootOf } from '../main/vaultSettingsRead'
 import { newPage } from '../main/pages/page'
@@ -86,6 +87,7 @@ export const USAGE = `usage:
   yaseendocs delete   <page.md> <comment> [--by <name>]
   yaseendocs resolve  <page.md> <comment> [--reopen] [--by <name>]
   yaseendocs id       <page.md>
+  yaseendocs link     <path> [--card <id>] [--drawing <n>] [--line <n>] [--markdown] [--json]
   yaseendocs links    <page.md> [--json]
   yaseendocs mentions <page.md> [--json]
   yaseendocs due      <page.md | folder> [--json]
@@ -297,11 +299,11 @@ Make a card, and see what is due:
 `
 
 /** Every flag the contract names; anything else is refused, because `--help` IS the contract (🔒 D1) and a typo must not be absorbed. */
-const FLAGS = new Set(['--body', '--title', '--reply-to', '--by', '--date', '--after', '--prop', '--remove-prop', ...BOARD_FLAGS])
+const FLAGS = new Set(['--body', '--title', '--reply-to', '--by', '--date', '--after', '--prop', '--remove-prop', '--card', '--drawing', '--line', ...BOARD_FLAGS])
 /** Flags that may come more than once: each value is kept, in order (`--prop`, `--remove-prop`). */
 const REPEATED = new Set(['--prop', '--remove-prop'])
 /** Flags that take no value. */
-const SWITCHES = new Set(['--json', '--help', '-h', '--find', '--open', '--reopen', '--off', '--path', '--hide-title', '--show-title', '--unarchive', '--force', ...BOARD_SWITCHES])
+const SWITCHES = new Set(['--json', '--help', '-h', '--find', '--open', '--reopen', '--off', '--path', '--hide-title', '--show-title', '--unarchive', '--force', '--markdown', ...BOARD_SWITCHES])
 
 class Usage extends Error {}
 
@@ -773,6 +775,145 @@ async function cardGuide(args: readonly string[], flags: Map<string, string | tr
   io.stdout(start.endsWith('\n') ? start : `${start}\n`)
 }
 
+/** Runs `git remote get-url origin` ONLY when `.git` exists directly at `vaultRoot` (YAZ-6786 D2 / W5). */
+async function repoSlugAtVaultRoot(vaultRoot: string): Promise<string | null> {
+  if ((await stat(join(vaultRoot, '.git')).catch(() => null)) === null) return null
+  const stdout = await new Promise<string | null>((resolveOut) => {
+    execFile('git', ['-C', vaultRoot, 'remote', 'get-url', 'origin'], { timeout: 2_000 }, (err, out) => {
+      resolveOut(err ? null : out.trim() || null)
+    })
+  })
+  return stdout === null ? null : repoOfRemote(stdout)
+}
+
+/** Finds the nearest directory containing `.git` walking up from `startDir`, or null. */
+async function nearestGitRoot(startDir: string): Promise<string | null> {
+  for (let at = resolve(startDir); ; at = dirname(at)) {
+    if ((await stat(join(at, '.git')).catch(() => null)) !== null) return at
+    if (dirname(at) === at) return null
+  }
+}
+
+/** `yaseendocs link <path> [--card <id>] [--drawing <n>] [--line <n>] [--markdown] [--json]` (YAZ-6786 W5). */
+async function linkCommand(rawPath: string | undefined, flags: Map<string, string | true>, io: Io): Promise<void> {
+  onlyFlags('link', flags, ['--card', '--drawing', '--line', '--markdown', '--json'])
+  if (rawPath === undefined) throw new Usage('link needs a file or folder path')
+  const targetPath = resolve(rawPath)
+  const st = await stat(targetPath).catch(() => null)
+  if (st === null) throw new Error(`not found: ${targetPath}`)
+  const isDir = st.isDirectory()
+
+  const cardArg = str(flags, '--card')
+  if (cardArg !== undefined && !isValidItemId(cardArg)) throw new Usage(`invalid --card id: ${cardArg}`)
+
+  const drawingArg = str(flags, '--drawing')
+  let drawingIndex: number | undefined
+  if (drawingArg !== undefined) {
+    if (!/^\d{1,4}$/.test(drawingArg)) throw new Usage(`--drawing must be a non-negative integer, got: ${drawingArg}`)
+    drawingIndex = Number(drawingArg)
+  }
+
+  const lineArg = str(flags, '--line')
+  let line: number | undefined
+  if (lineArg !== undefined) {
+    if (!/^[1-9]\d{0,6}$/.test(lineArg)) throw new Usage(`--line must be a positive integer, got: ${lineArg}`)
+    line = Number(lineArg)
+  }
+
+  const searchStart = isDir ? targetPath : dirname(targetPath)
+  const vaultRoot = (await vaultRootOf(searchStart)) ?? (await nearestGitRoot(searchStart)) ?? searchStart
+  const repo = await repoSlugAtVaultRoot(vaultRoot)
+  const vault: DocsVaultRef = repo !== null ? { kind: 'repo', repo } : { kind: 'vault', vault: basename(vaultRoot) }
+
+  const idRoot = await idVault(searchStart)
+  const letters = idRoot === null ? null : (await vaultIds(idRoot)).letters
+
+  let itemId: string | undefined
+  let title: string | undefined
+
+  const readFrontmatterMeta = async (mdPath: string): Promise<{ id?: string; title?: string; body: string; content: string } | null> => {
+    const content = await readRaw(mdPath, 'utf8').catch(() => null)
+    if (content === null) return null
+    const { frontmatter, body } = splitFrontmatter(content)
+    const { properties } = parseFrontmatter(frontmatter)
+    const rawId = properties[PAGE_ID_KEY]
+    const id =
+      letters !== null
+        ? vaultPageId(rawId, letters)
+        : isPageId(rawId)
+          ? canonicalPageId(rawId)
+          : undefined
+    const propTitle = typeof properties.title === 'string' && properties.title.trim() !== '' ? properties.title.trim() : undefined
+    return { id, title: propTitle, body, content }
+  }
+
+  if (cardArg !== undefined) {
+    itemId = cardArg
+    if (!isDir && /\.(md|markdown)$/i.test(targetPath)) {
+      const meta = await readFrontmatterMeta(targetPath)
+      if (meta !== null) {
+        const wanted = cardArg.toLowerCase()
+        const card = pageCards(meta.body).find((c) => cardIdOf(c.line)?.toLowerCase() === wanted)
+        if (card !== undefined) {
+          itemId = cardIdOf(card.line) ?? cardArg
+          const cTitle = cardTitleOf(card.line)
+          if (cTitle !== '') title = cTitle
+        }
+      }
+    }
+  } else if (isDir) {
+    if (targetPath !== vaultRoot) {
+      const folderMeta = await readFrontmatterMeta(join(targetPath, '.folder.md'))
+      if (folderMeta !== null) {
+        itemId = folderMeta.id
+        title = folderMeta.title
+      }
+    }
+  } else if (/\.(md|markdown)$/i.test(targetPath)) {
+    const meta = await readFrontmatterMeta(targetPath)
+    if (meta !== null) {
+      if (isCardFileContent(meta.content)) {
+        const card = pageCards(meta.body)[0]
+        itemId = (card !== undefined ? cardIdOf(card.line) : null) ?? meta.id
+        title = (card !== undefined ? cardTitleOf(card.line) : '') || meta.title
+      } else {
+        itemId = meta.id
+        title = meta.title
+      }
+    }
+  }
+
+  const extras = {
+    ...(drawingIndex !== undefined ? { drawingIndex } : {}),
+    ...(line !== undefined ? { line } : {}),
+  }
+
+  let item: DocsItemRef
+  if (itemId !== undefined) {
+    item = { kind: 'id', id: itemId, ...extras }
+  } else if (targetPath === vaultRoot) {
+    item = { kind: 'vault-root' }
+  } else {
+    const relPath = relative(vaultRoot, targetPath).split(sep).join('/')
+    if (relPath === '' || !isSafeRelPath(relPath)) throw new Error(`path is outside vault root: ${targetPath}`)
+    item = { kind: 'path', relPath, ...extras }
+  }
+
+  const target: DocsLinkTarget = { vault, item }
+  const url = buildDocsLink(target)
+  const fallbackName = isDir ? basename(targetPath) : basename(targetPath).replace(/\.(md|markdown|excalidraw|drawio\.svg|drawio)$/i, '') || basename(targetPath)
+  const finalTitle = title ?? fallbackName
+  const markdown = `[${finalTitle.replace(/[[\]]/g, '\\$&')}](${url})`
+
+  if (flags.has('--json')) {
+    io.stdout(`${JSON.stringify({ url, title: finalTitle, markdown, vault, item }, null, 2)}\n`)
+  } else if (flags.has('--markdown')) {
+    io.stdout(`${markdown}\n`)
+  } else {
+    io.stdout(`${url}\n`)
+  }
+}
+
 async function run(argv: readonly string[], io: Io): Promise<void> {
   const { verb, args, flags, repeated } = parse(argv)
   if (verb === '' || verb === 'help' || flags.has('--help') || flags.has('-h')) {
@@ -780,6 +921,7 @@ async function run(argv: readonly string[], io: Io): Promise<void> {
     return
   }
   if (verb === 'vaults') return vaults(flags.has('--json'), io)
+  if (verb === 'link') return linkCommand(args[0], flags, io)
   if (verb === 'daily') return daily(args[0], flags, io)
   if (verb === 'new') return newCommand(args[0], flags, io)
   if (verb === 'mentions') {

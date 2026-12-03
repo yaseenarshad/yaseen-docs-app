@@ -21,8 +21,10 @@ import { CardPreviewHost, useCardPreview, type PreviewScope } from './cardPrevie
 import { useHiddenWindows, useMinimizedWindows } from './hiddenWindows'
 import { TabSearchPanel, type SearchPlace } from './TabSearchPanel'
 import { autoWindowLabel, windowLabel } from './windowLabel'
-import { AsleepIcon, ShowInSidebarIcon } from '../views/view/icons'
+import { AsleepIcon, CopyIcon, LinkIcon, ShowInSidebarIcon } from '../views/view/icons'
 import { isMenuIconVisible, useMenuIcons } from '../views/view/menuIconsStore'
+import { copyDocsLink } from '../lib/copyDocsLink'
+import { copyText } from '../lib/copyText'
 import './tabs.css'
 import { useUnit } from '../vault/unitWord'
 import { FileIcon } from '../sidebar/FileIcon'
@@ -1794,7 +1796,7 @@ export function TabOverview({ roots, vaultNames, tabs, active, preview, titles, 
       )}
       {/* An island is a folder: its row in the sidebar (this window's only), its path, and its tabs as one. */}
       {islandMenu !== null && menuGroup !== undefined && (
-        <ContextMenuSurface x={islandMenu.x} y={islandMenu.y} className={onShowInSidebar !== undefined && menuRow !== null && isMenuIconVisible('showInSidebar') ? 'ctx-menu--glyphs' : undefined} onClose={() => setIslandMenu(null)}>
+        <ContextMenuSurface x={islandMenu.x} y={islandMenu.y} className="ctx-menu--glyphs" onClose={() => setIslandMenu(null)}>
           <div className="ctx-menu__group" role="group">
             {onShowInSidebar !== undefined && menuRow !== null && (
               <MenuItem
@@ -1808,8 +1810,17 @@ export function TabOverview({ roots, vaultNames, tabs, active, preview, titles, 
             )}
             <MenuItem
               label="Copy path"
+              icon={<CopyIcon />}
               onSelect={() => {
-                void navigator.clipboard.writeText(menuGroup.island.dir)
+                copyText(menuGroup.island.dir, 'path', (message) => onNotice?.(message))
+                setIslandMenu(null)
+              }}
+            />
+            <MenuItem
+              label="Copy link"
+              icon={<LinkIcon />}
+              onSelect={() => {
+                void copyDocsLink({ path: menuGroup.island.dir }, (message) => onNotice?.(message))
                 setIslandMenu(null)
               }}
             />

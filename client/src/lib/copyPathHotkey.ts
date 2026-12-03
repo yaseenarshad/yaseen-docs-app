@@ -14,3 +14,8 @@ export function ownsCopyPathHotkey(event: KeyboardEvent, overrides: HotkeyOverri
   // The key is the user's (YAZ-3397 D2): ⌘⇧C unless they changed it, nothing with "No key".
   return ownsWindowChord(event, windowChordFor('copyPath', overrides))
 }
+
+/** Renderer ownership policy for YAZ-6786's ⌥⇧⌘C copy-link chord — mirrors `ownsCopyPathHotkey`. */
+export function ownsCopyLinkHotkey(event: KeyboardEvent, overrides: HotkeyOverrides = {}): boolean {
+  return ownsWindowChord(event, windowChordFor('copyLink', overrides))
+}

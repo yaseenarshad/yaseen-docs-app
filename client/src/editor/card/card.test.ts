@@ -355,7 +355,7 @@ describe('the card in the page', () => {
     const { crepe, root } = await mount(`${CARD}<!-- card: WIKI-7, 2026-11-12T14:05:00.000Z good -->\n`, { cards: { path: '/v/Page.md' } })
     root.querySelector<HTMLElement>('.card__more')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
     const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.ctx-menu .ctx-menu__item')]
-    expect(rows().map((b) => b.textContent)).toEqual(['Open card', 'Preview', 'Move to Up next', 'Archive card', 'Fix later', 'Title in review', 'Copy card ID', 'Reset history'])
+    expect(rows().map((b) => b.textContent)).toEqual(['Open card', 'Preview', 'Move to Up next', 'Archive card', 'Fix later', 'Title in review', 'Copy card ID', 'Copy web link', 'Reset history'])
     const line = () => getMarkdownForSave(crepe).split('\n').find((l) => l.startsWith('<!-- card'))
     const archive = rows().find((b) => b.textContent === 'Archive card')!
     archive.click()

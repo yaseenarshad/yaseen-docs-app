@@ -1062,7 +1062,18 @@ function CrepeHost({
     let bulletSeedPending = start !== undefined
     let headingSeedPending = start !== undefined
     // Where this page's links and pasted paths are read from (YAZ-3609): its vault's `[[` picker rows, and the window's other vaults.
-    const linkPlace = wikilinkCandidates === undefined ? undefined : { root, pagePath: file.path, candidates: wikilinkCandidates, candidatesOf }
+    const linkPlace =
+      wikilinkCandidates === undefined
+        ? undefined
+        : {
+            root,
+            pagePath: file.path,
+            candidates: wikilinkCandidates,
+            candidatesOf,
+            get roots() {
+              return vaultLinks.current?.roots
+            },
+          }
     const crepe = createCrepe({
       root: el,
       defaultValue: text,
@@ -1158,18 +1169,17 @@ function CrepeHost({
       // resolution, protocol validation, and the choice of OS API.
       markdownLinkNav: {
         ...linkActions,
-        open: (href) => api.shell.openLink({ href, sourcePath: file.path }),
+        open: (href) => {
+          const target = hrefPath(href, file.path)
+          if (target !== null && vaultLinks.current?.openInOtherVault?.(target) === true) return
+          return api.shell.openLink({ href, sourcePath: file.path })
+        },
         // A link to a page or file of this vault opens in a tab, like a [[link]] (YAZ-3609 D8).
         inApp: (href) => (linkPlace === undefined ? null : hrefTarget(href, linkPlace)),
         openPath: (target, where) => (where === 'backgroundTab' ? (onOpenLinkBackground ?? onOpenLink)(target) : where === 'explore' ? (onOpenExplore ?? ((p: string) => onOpenLink(p, 'thisTab')))(target) : onOpenLink(target, where)),
         // A Markdown pill to a page follows the vault's "Clicking a link" as a [[link]] does (YAZ-4936).
         exploreClick: exploreOnClick,
         hotkeys: hotkeysNow,
-        // A link into a vault the app knows but this window does not show asks to add that vault (YAZ-3609 D21).
-        elsewhere: (href, background) => {
-          const target = hrefPath(href, file.path)
-          return target !== null && (vaultLinks.current?.askToAdd(target, background) ?? false)
-        },
         // A link into a vault of the window is a pill with its file's icon, like a [[link]] (YAZ-3609 D19).
         vaultPath: (href) => (linkPlace === undefined ? null : vaultHref(href, linkPlace)),
         icon: (target, folder) => fileIconDecoration(icons.current, target, folder),

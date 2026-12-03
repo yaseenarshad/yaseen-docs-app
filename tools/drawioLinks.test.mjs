@@ -435,6 +435,20 @@ describe('yaseen-links.js: Edit link and Remove link (the host’s replace)', ()
     const { install } = load()
     expect(install()({ action: 'yaseenReadOnly', value: true })).toBe(false)
   })
+
+  it('YAZ-6786 W1: treats portable Docs HTTPS URLs as custom shape links routed to the host', () => {
+    const { graph, posted, installLinked } = load()
+    installLinked()
+    const docsUrl = 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=OPS-12'
+    expect(graph.isCustomLink(docsUrl)).toBe(true)
+    expect(graph.isCustomLink('https://example.com/open#r=a/b')).toBe(false)
+    graph.openLink(docsUrl)
+    expect(posted.at(-1)).toEqual({
+      event: 'yaseenShapeLink',
+      link: docsUrl,
+      mods: { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+    })
+  })
 })
 
 describe.skipIf(!existsSync(APP_MIN_JS))(`every draw.io internal yaseen-links.js leans on exists in the pinned ${DRAWIO_TAG}`, () => {
