@@ -21,13 +21,55 @@
   letter-spacing: 0.02em;
 }
 
-#open-mac {
-  margin-top: 10px;
+#open-mac,
+.open-btn {
   display: block;
   width: 100%;
   text-align: center;
   box-sizing: border-box;
   text-decoration: none;
+}
+
+#open-mac {
+  margin-top: 10px;
+}
+
+.open-card {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-side);
+}
+
+.open-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.open-target__vault {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.open-target__item {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.open-actions {
+  display: grid;
+  gap: 10px;
 }
 
 [hidden] {

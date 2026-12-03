@@ -172,8 +172,8 @@ export function route(request: RequestLike, origin: string, build: ShellBuild): 
   // A draw.io file or on-demand Excalidraw chunk: kept on first use, never the app page in its place.
   if (isDrawio(path) || build.drawioChunks?.includes(path) || build.drawingChunks?.includes(path)) return { kind: 'drawio', key: path }
   if (request.mode === 'navigate') {
-    // The landing pages of the three shared links.
-    const landing = /^\/(friend|group|join)(\/|\.html)?$/.exec(path)
+    // The landing pages of the shared links and `/open` portable link launcher (YAZ-6789).
+    const landing = /^\/(friend|group|join|open)(\/|\.html)?$/.exec(path)
     if (landing) return { kind: 'shell', key: `/${landing[1]}`, navigate: true }
     // Any other address of the site is the app (single-page), as the host's fallback does. A file name is not.
     if (/\.[a-z0-9]+$/i.test(path) && path !== '/index.html') return PASS
@@ -265,7 +265,7 @@ const expectedType = (path: string): RegExp | null => {
   if (path.endsWith('.png')) return /image\/png/
   if (path.endsWith('.svg')) return /image\/svg\+xml/
   if (path.endsWith('.webmanifest')) return /application\/(manifest\+)?json/
-  if (/^\/(friend|group|join)?$/.test(path)) return /text\/html/
+  if (/^\/(friend|group|join|open)?$/.test(path)) return /text\/html/
   return null
 }
 

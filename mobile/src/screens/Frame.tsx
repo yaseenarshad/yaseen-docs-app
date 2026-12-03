@@ -157,3 +157,28 @@ export function ForwardButton({ forward }: { forward: Forward }) {
     </button>
   )
 }
+
+/** YAZ-6789: dismissible banner when a pending `/open` link needs another vault or sync. */
+export function OpenLinkNoticeBanner() {
+  const app = useApp()
+  const notice = app.openLinkNotice
+  if (notice === null) return null
+  const openAction = () => {
+    app.dismissOpenLinkNotice()
+    if (notice.action === 'add-vault') app.go({ type: 'open', route: { kind: 'add-vault' } })
+    else if (notice.action === 'settings') app.go({ type: 'open', route: { kind: 'settings' } })
+  }
+  return (
+    <div className="notice" role="status">
+      <p>{notice.message}</p>
+      {notice.action !== null && (
+        <button type="button" className="btn" onClick={openAction}>
+          {notice.action === 'add-vault' ? 'Add vault' : 'Settings'}
+        </button>
+      )}
+      <button type="button" className="icon-btn" aria-label="Dismiss" onClick={app.dismissOpenLinkNotice}>
+        ✕
+      </button>
+    </div>
+  )
+}

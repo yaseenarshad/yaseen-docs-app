@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import { FRIENDS_ENABLED } from '@shared/features'
 import { useApp } from '../app/AppState'
 import { useOverlay } from '../app/browserHistory'
+import { buildMobileDocsLink } from '../app/copyDocsLink'
 import { useMenuToggle } from '../app/menuToggle'
 import { useCopyPath } from '../screens/copyPath'
 import { Toast, useToast } from '../screens/Toast'
+import { useVaultData } from '../search/vaultData'
 import { MenuTitle, isCut } from './menuTitle'
 import type { PageFolds } from './folds'
 import './find/pageTools.css'
@@ -42,6 +44,8 @@ export type PageTool = 'find' | 'headings' | null
 export interface ToolsFor {
   title: string
   path: string
+  /** Optional canonical ID for portable `Copy link` (e.g., card ID or page ID). */
+  id?: string | null
   drawing?: boolean
   label?: string
   find?: string
@@ -81,6 +85,7 @@ const foldAllIcon = (collapse: boolean) => (
 
 export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor): { button: ReactNode; bar: ReactNode; sheet: ReactNode } {
   const app = useApp()
+  const data = useVaultData()
   const { label = 'Page tools', find = 'Find in page', headings = true } = file
   const [menu, setMenu] = useState(false)
   const [tool, setTool] = useState<PageTool>(null)
@@ -119,10 +124,15 @@ export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor
     setMenu(false)
     if (file.wide?.on !== on) file.wide?.set(on)
   }
-  const { copyPath, layer } = useCopyPath()
+  const { copyPath, copyLink, layer } = useCopyPath()
   const copy = async () => {
     setMenu(false)
     await copyPath(file.path)
+  }
+  const portableLink = app.vault !== null ? buildMobileDocsLink(app.vault.repo, { path: file.path, id: file.id }, data) : null
+  const copyItemLink = async () => {
+    setMenu(false)
+    if (portableLink !== null) await copyLink(portableLink)
   }
   const openSharePage = async () => {
     setMenu(false)
@@ -146,9 +156,16 @@ export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor
         <div className={cut ? 'page-tools__menu page-tools__menu--titled' : 'page-tools__menu'} role="menu" aria-label={label}>
           {cut && <MenuTitle title={file.title} path={file.path} />}
           {file.drawing === true ? (
-            <button type="button" role="menuitem" className="page-tools__item" onClick={() => void copy()}>
-              <span aria-hidden="true">⧉</span> Copy path
-            </button>
+            <>
+              <button type="button" role="menuitem" className="page-tools__item" onClick={() => void copy()}>
+                <span aria-hidden="true">⧉</span> Copy path
+              </button>
+              {portableLink !== null && (
+                <button type="button" role="menuitem" className="page-tools__item" onClick={() => void copyItemLink()}>
+                  <span aria-hidden="true">🔗</span> Copy link
+                </button>
+              )}
+            </>
           ) : (
             <>
               <button type="button" role="menuitem" className="page-tools__item" onClick={() => pick('find')}>
@@ -157,6 +174,11 @@ export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor
               {headings && (
                 <button type="button" role="menuitem" className="page-tools__item" onClick={() => pick('headings')}>
                   <span aria-hidden="true">☰</span> Headings
+                </button>
+              )}
+              {portableLink !== null && (
+                <button type="button" role="menuitem" className="page-tools__item" onClick={() => void copyItemLink()}>
+                  <span aria-hidden="true">🔗</span> Copy link
                 </button>
               )}
               {FRIENDS_ENABLED && headings && (

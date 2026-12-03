@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../app/AppState'
+import { buildMobileDocsLink } from '../app/copyDocsLink'
 import { useMenuToggle } from '../app/menuToggle'
 import { browserFacts, whereAmI } from '../pwa/homeScreen'
 import { swipeIsOurs } from '../app/edgeSwipe'
@@ -130,12 +131,28 @@ function SheetView({ sheet, level, depth, step }: { sheet: Sheet; level: number;
     closeAll()
     app.go({ type: 'open', route: sheet.route })
   }
-  const { copyPath, layer } = useCopyPath()
+  const { copyPath, copyLink, layer } = useCopyPath()
   const copy = async () => {
     setMenu(false)
     await copyPath(sheet.route.path)
   }
   const route = sheet.route
+  const portableLink =
+    app.vault !== null
+      ? buildMobileDocsLink(
+          app.vault.repo,
+          {
+            path: route.path,
+            id: route.kind === 'card' ? route.id : undefined,
+            isFolder: route.kind === 'folder',
+          },
+          data,
+        )
+      : null
+  const copyItemLink = async () => {
+    setMenu(false)
+    if (portableLink !== null) await copyLink(portableLink)
+  }
   const title = route.kind === 'folder' ? folderName(data, route.path) : route.kind === 'card' ? (data?.byPath[route.path]?.cards?.find((c) => c.id?.toLowerCase() === route.id.toLowerCase())?.title ?? '') || route.id : titleOf(data, route.path)
   const place = depth === 0 ? '' : depth === 1 ? ' explore-sheet--under' : ' explore-sheet--under explore-sheet--deep'
   return (
@@ -164,6 +181,11 @@ function SheetView({ sheet, level, depth, step }: { sheet: Sheet; level: number;
                 <button type="button" role="menuitem" onClick={() => void copy()}>
                   Copy path
                 </button>
+                {portableLink !== null && (
+                  <button type="button" role="menuitem" onClick={() => void copyItemLink()}>
+                    Copy link
+                  </button>
+                )}
                 <button type="button" role="menuitem" onClick={closeTop}>
                   Close
                 </button>

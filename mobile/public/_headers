@@ -36,6 +36,10 @@
   Cache-Control: no-cache
 /join.html
   Cache-Control: no-cache
+/open
+  Cache-Control: no-cache
+/open.html
+  Cache-Control: no-cache
 /manifest.webmanifest
   Cache-Control: no-cache
 /appearance-boot.js

@@ -17,6 +17,8 @@ import { SAME_WORD, UNIT_WORD_PATH, readUnitWord, type UnitText } from './unitWo
 import { readVaultTabs, sameTabs } from './vaultTabs'
 import { VAULT_SETTINGS_PATH } from '../settings/readVaultSettings'
 import type { MobileVaultIcon } from '../settings/readVaultIcon'
+import { hasPendingOpen } from '../store/pendingOpenPref'
+import type { OpenLinkNotice } from './openLinkHandoff'
 
 const VAULT_ICON_PATH = '.yaseendocs/vault-icon.png'
 const loadIconReader = () => import('../settings/readVaultIcon')
@@ -127,6 +129,9 @@ export interface AppModel {
    * `STOP_WAIT_MS`), then the account's tokens leave the phone. Its vaults and their pages stay; they show Sign in again.
    */
   signOutGithub(login: string): Promise<void>
+  /** YAZ-6789: dismissible notice when a pending `/open` link cannot open immediately. */
+  openLinkNotice: OpenLinkNotice | null
+  dismissOpenLinkNotice(): void
 }
 
 const AppContext = createContext<AppModel | null>(null)
@@ -221,6 +226,8 @@ export function AppProvider({ services, children }: { services: AppServices; chi
   const tabsOfVault = services.vaultTabs ?? readVaultTabs
   const [loaded, setLoaded] = useState<Loaded>(EMPTY)
   const [vaultIcons, setVaultIcons] = useState<Record<string, MobileVaultIcon | null>>({})
+  const [openLinkNotice, setOpenLinkNotice] = useState<OpenLinkNotice | null>(null)
+  const dismissOpenLinkNotice = useCallback(() => setOpenLinkNotice(null), [])
   const [nav, setNav] = useState<NavState>({ tab: 'review', stack: [] })
   // The browser's history follows the screens, so Safari's own back swipe (in a tab) goes back too.
   const shownStack = useRef(nav.stack)
@@ -544,6 +551,37 @@ export function AppProvider({ services, children }: { services: AppServices; chi
     [tokens, sync, load, services.fetch, services.origin],
   )
 
+  // YAZ-6789: lazy-loaded `/open` link handoff. Only dynamically imports `openLinkHandoff` when pending storage is non-empty.
+  const openLinkRunning = useRef(false)
+  useEffect(() => {
+    if (loaded.phase === 'loading' || openLinkRunning.current || !hasPendingOpen()) return
+    openLinkRunning.current = true
+    let live = true
+    void import('./openLinkHandoff')
+      .then(({ runOpenLinkHandoff }) =>
+        runOpenLinkHandoff({
+          phase: loaded.phase,
+          list: loaded.list,
+          openKey: openKey.current,
+          store,
+          syncReady: syncState.ready,
+          switchVault,
+          openRoute: (route) => go({ type: 'open', route }),
+          goHome: () => setNav((n) => navigate(n, { type: 'home' })),
+        }),
+      )
+      .then((outcome) => {
+        if (live && outcome.kind === 'notice') setOpenLinkNotice(outcome.notice)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        openLinkRunning.current = false
+      })
+    return () => {
+      live = false
+    }
+  }, [loaded.phase, loaded.list, store, syncState.ready, switchVault, go])
+
   // A tab the open vault does not have shows Search (`keepTab` makes it stay Search when the tabs change).
   const tab = tabIn(nav.tab, loaded.tabs)
   const shownNav = useMemo(() => (tab === nav.tab ? nav : { ...nav, tab }), [nav, tab])
@@ -574,6 +612,8 @@ export function AppProvider({ services, children }: { services: AppServices; chi
       endGithub,
       manageRepos,
       signOutGithub,
+      openLinkNotice,
+      dismissOpenLinkNotice,
     }),
     [
       services,
@@ -598,6 +638,8 @@ export function AppProvider({ services, children }: { services: AppServices; chi
       endGithub,
       manageRepos,
       signOutGithub,
+      openLinkNotice,
+      dismissOpenLinkNotice,
     ],
   )
   return <AppContext.Provider value={model}>{children}</AppContext.Provider>

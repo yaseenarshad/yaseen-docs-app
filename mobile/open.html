@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e1e" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/pwa/landing.css" />
+    <title>Open in Yaseen Docs</title>
+  </head>
+  <body>
+    <main class="landing">
+      <img class="landing__icon" src="/icons/icon-192.png" alt="" width="64" height="64" />
+      <h1 id="open-title" class="title">Open in Yaseen Docs</h1>
+      <p id="open-subtitle" class="lead">Preparing your Yaseen Docs link…</p>
+
+      <section id="open-valid" class="open-card" hidden>
+        <div class="open-target">
+          <span id="open-vault" class="open-target__vault"></span>
+          <span id="open-item" class="open-target__item"></span>
+        </div>
+        <p id="open-note" class="muted" hidden></p>
+        <div class="open-actions">
+          <a id="open-app" class="btn btn--primary btn--wide open-btn" hidden>Open in Yaseen Docs</a>
+          <button id="open-web" class="btn btn--wide open-btn" type="button" hidden>Read in browser</button>
+          <button id="open-copy" class="btn btn--wide open-btn" type="button" hidden>Copy link</button>
+        </div>
+        <p id="open-status" class="muted" role="status"></p>
+      </section>
+
+      <section id="open-error" class="problem" hidden>
+        <p id="open-error-text">This link is missing a valid Yaseen Docs target.</p>
+        <p><a class="btn btn--primary open-btn" href="/">Open Yaseen Docs</a></p>
+      </section>
+
+      <p class="muted">Nothing after # leaves your browser.</p>
+    </main>
+    <script type="module" src="/src/pwa/openLanding.ts"></script>
+  </body>
+</html>

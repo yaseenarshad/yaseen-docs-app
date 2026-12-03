@@ -113,7 +113,7 @@ export default function CardView({ path, id }: { path: string; id: string }) {
   const fileId = isFile ? pageIdOf(data, record) : null
   const reviewOn = data?.review.enabled === true
   // The top bar's ⋯ holds the page tools only (the full title, Find in card); the card's own ⋯ is on its head.
-  const tools = usePageTools(host, { title, path, label: 'Card tools', find: 'Find in card', headings: false })
+  const tools = usePageTools(host, { title, path, id: card?.id ?? id, label: 'Card tools', find: 'Find in card', headings: false })
   const cardMenu = usePageCardMenu(host, { path, answers, upNext: reviewOn })
   const head = card === null ? null : `${card.id ?? id}\n${card.title}\n${card.off}\n${card.notitle === true}\n${card.titleAt ?? ''}\n${card.fix === true}\n${card.reviews.length}\n${reviewOn}\n${data?.review.titleAt}`
   useEffect(() => {

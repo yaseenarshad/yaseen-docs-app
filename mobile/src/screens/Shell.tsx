@@ -6,7 +6,7 @@ import { sheetStack, subscribeSheets } from '../explore/sheets'
 import { repoRemovedHelp, syncHelp } from '../app/help'
 import { topRoute, type Route, type Tab } from '../app/nav'
 import { FirstDownload } from './FirstDownload'
-import { ForwardButton, Frame, vaultName } from './Frame'
+import { ForwardButton, Frame, OpenLinkNoticeBanner, vaultName } from './Frame'
 import { Friends } from './Friends'
 import { lazyScreen } from './LazyScreen'
 import { CardView, PageView, routeWaiting } from './PageScreen'
@@ -109,11 +109,16 @@ export function Shell() {
   const TabScreen = app.nav.tab === 'review' ? null : TAB_SCREENS[app.nav.tab]
   // A problem the person must act on (red: N6, R12, F6). The passing ones are the dot's (4D).
   const notice =
-    help === null ? undefined : (
-      <div className="notice" role="alert">
-        <p>{help.message}</p>
-        <ForwardButton forward={help.forward} />
-      </div>
+    help === null && app.openLinkNotice === null ? undefined : (
+      <>
+        {help !== null && (
+          <div className="notice" role="alert">
+            <p>{help.message}</p>
+            <ForwardButton forward={help.forward} />
+          </div>
+        )}
+        <OpenLinkNoticeBanner />
+      </>
     )
   return (
     <>

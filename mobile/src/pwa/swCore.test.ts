@@ -13,13 +13,16 @@ const ORIGIN = 'https://notecards.test'
 function site(v: string, extra: Record<string, FakeFile> = {}) {
   const entry = `/assets/index-${v}.js`
   const landing = `/assets/friend-${v}.js`
-  const page = (title: string) => ({ body: `<!doctype html><title>${title}</title><script type="module" src="${landing}"></script>` })
+  const openScript = `/assets/open-${v}.js`
+  const page = (title: string, script = landing) => ({ body: `<!doctype html><title>${title}</title><script type="module" src="${script}"></script>` })
   const files: Record<string, FakeFile> = {
     '/': { body: `<!doctype html><script type="module" src="${entry}"></script>` },
     '/friend': page('Friend'),
     '/group': page('Group'),
     '/join': page('Join'),
+    '/open': page('Open', openScript),
     [landing]: { body: 'landing()' },
+    [openScript]: { body: 'openLanding()' },
     [entry]: { body: `console.log('${v}')` },
     [`/assets/engine-${v}.js`]: { body: `export const engine = '${v}'` },
     '/assets/guide-same.js': { body: 'export const qr = 1' },
@@ -28,7 +31,12 @@ function site(v: string, extra: Record<string, FakeFile> = {}) {
     '/icons/icon-192.png': { body: 'png' },
     ...extra,
   }
-  const build: ShellBuild = { version: v, entry, files: Object.keys(files), pages: { '/': entry, '/friend': landing, '/group': landing, '/join': landing } }
+  const build: ShellBuild = {
+    version: v,
+    entry,
+    files: Object.keys(files),
+    pages: { '/': entry, '/friend': landing, '/group': landing, '/join': landing, '/open': openScript },
+  }
   return { files, build }
 }
 
@@ -89,6 +97,10 @@ describe('which requests the worker takes', () => {
     // YAZ-5290: the group and join links have their landing page too.
     expect(at(`${ORIGIN}/group`, 'GET', 'navigate')).toEqual({ kind: 'shell', key: '/group', navigate: true })
     expect(at(`${ORIGIN}/join/`, 'GET', 'navigate')).toEqual({ kind: 'shell', key: '/join', navigate: true })
+    // YAZ-6789: the portable link launcher `/open`, `/open/`, and `/open.html` resolve to cached `/open`.
+    expect(at(`${ORIGIN}/open`, 'GET', 'navigate')).toEqual({ kind: 'shell', key: '/open', navigate: true })
+    expect(at(`${ORIGIN}/open/`, 'GET', 'navigate')).toEqual({ kind: 'shell', key: '/open', navigate: true })
+    expect(at(`${ORIGIN}/open.html`, 'GET', 'navigate')).toEqual({ kind: 'shell', key: '/open', navigate: true })
   })
 
   it('other same-origin files that are not the shell go to the network untouched (the splash pictures)', () => {
@@ -117,6 +129,8 @@ describe('the worker in its events', () => {
     expect(await (await sw.request(`${ORIGIN}/some/route`, { mode: 'navigate' }))!.text()).toContain(build.entry)
     expect(await (await sw.request(`${ORIGIN}/assets/engine-v1.js`))!.text()).toContain('v1')
     expect(await (await sw.request(`${ORIGIN}/friend`, { mode: 'navigate' }))!.text()).toContain('Friend')
+    expect(await (await sw.request(`${ORIGIN}/open`, { mode: 'navigate' }))!.text()).toContain('Open')
+    expect(await (await sw.request(`${ORIGIN}/open.html`, { mode: 'navigate' }))!.text()).toContain('Open')
   })
 
   it('install does not take over by itself: only the message from the page does (a tap on Restart)', async () => {
@@ -187,6 +201,8 @@ describe('a new version', () => {
   it('YAZ-5286: a landing page that is another HTML page (it does not name its own script) does not install', async () => {
     const { sw } = await update((f) => (f['/friend'] = { body: '<!doctype html><title>Wi-Fi login</title>' }))
     await expect(sw.install()).rejects.toThrow(/\/friend/)
+    const openBad = await update((f) => (f['/open'] = { body: '<!doctype html><title>Captive</title>' }))
+    await expect(openBad.sw.install()).rejects.toThrow(/\/open/)
   })
 
   it('YAZ-5286: an icon or the manifest answered with HTML does not install', async () => {

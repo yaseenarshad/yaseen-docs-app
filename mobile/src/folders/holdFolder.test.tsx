@@ -64,7 +64,7 @@ describe('hold a folder (YAZ-5460)', () => {
     await hold(h, projects)
     expect(projects.hasAttribute('data-pressing')).toBe(false)
     expect(menu()?.getAttribute('aria-label')).toBe('Projects')
-    expect([...document.querySelectorAll('.hold-menu__item')].map((b) => b.textContent)).toEqual(['Open folder page', 'Copy path', 'Cancel'])
+    expect([...document.querySelectorAll('.hold-menu__item')].map((b) => b.textContent)).toEqual(['Open folder page', 'Copy path', 'Copy link', 'Cancel'])
     // The finger lifts: its click does not fold the folder.
     await act(async () => void pointer(projects, 'pointerup'))
     await act(async () => projects.click())
@@ -96,6 +96,29 @@ describe('hold a folder (YAZ-5460)', () => {
     await h.settle()
     expect(menu()).toBeNull()
     expect(h.host.querySelector<HTMLInputElement>('.copy-by-hand__path')?.value).toBe('Projects')
+  })
+
+  it('"Copy link" copies a portable Docs link and falls back to link-specific wording when clipboard rejects', async () => {
+    const write = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } })
+    h = await openSearch()
+    await hold(h, row(h, 'Projects')!)
+    await act(async () => void pointer(row(h!, 'Projects')!, 'pointerup'))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 450))))
+    await act(async () => item('Copy link')!.click())
+    await waitFor(h, () => write.mock.calls.length === 1)
+    await h.settle()
+    expect(write).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/docs\.yaseenarshad\.com\/open#r=.+&(p=Projects|id=.+)$/))
+    expect(h.host.querySelector('[role="status"].toast')?.textContent).toBe('Copied link')
+
+    write.mockRejectedValue(new DOMException('Not allowed', 'NotAllowedError'))
+    await hold(h, row(h, 'Projects')!)
+    await act(async () => void pointer(row(h!, 'Projects')!, 'pointerup'))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 450))))
+    await act(async () => item('Copy link')!.click())
+    await waitFor(h, () => h!.host.querySelector('.copy-by-hand') !== null)
+    expect(h.host.querySelector('.copy-by-hand')?.getAttribute('aria-label')).toBe('Copy the link')
+    expect(h.host.querySelector('.copy-by-hand')?.textContent).toContain('Copy the link by hand:')
   })
 
   it('a tap still opens and closes the folder; a finger that moves is no hold; Cancel closes the menu', async () => {

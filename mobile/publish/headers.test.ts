@@ -82,7 +82,7 @@ describe('the Content-Security-Policy of the app', () => {
     expect(csp.get('style-src')).toEqual(["'self'", "'unsafe-inline'"])
     const all = page['content-security-policy']
     expect(all).not.toMatch(/unsafe-eval|wasm-unsafe-eval|\*|http:/)
-    for (const name of ['index.html', 'friend.html']) {
+    for (const name of ['index.html', 'friend.html', 'open.html']) {
       const html = readFileSync(join(here, name), 'utf8')
       expect([name, /<script(?![^>]*\bsrc=)[^>]*>/.test(html)]).toEqual([name, false])
       expect([name, /(src|href)="https?:/.test(html)]).toEqual([name, false])
@@ -99,7 +99,7 @@ describe('the Content-Security-Policy of the app', () => {
   })
 
   it('every path gets the same policy (the single-page fallback, the friend page, the files)', () => {
-    for (const path of ['/index.html', '/some/route', '/friend', '/group', '/join', '/assets/index-abc.js', '/manifest.webmanifest']) {
+    for (const path of ['/index.html', '/some/route', '/friend', '/group', '/join', '/open', '/open.html', '/assets/index-abc.js', '/manifest.webmanifest']) {
       expect([path, headersFor(rules, path)['content-security-policy']]).toEqual([path, page['content-security-policy']])
     }
   })
@@ -122,7 +122,7 @@ describe('the Content-Security-Policy of the app', () => {
       expect(headersFor(rules, path)['x-content-type-options']).toBe('nosniff')
     }
     // The one exception: every other path keeps frame-ancestors 'none'.
-    for (const path of ['/', '/friend', '/assets/index-abc.js', '/drawio', '/drawio.html', '/x/drawio/render']) expect([path, cspOf(headersFor(rules, path)['content-security-policy'] ?? '').get('frame-ancestors')]).toEqual([path, ["'none'"]])
+    for (const path of ['/', '/friend', '/open', '/assets/index-abc.js', '/drawio', '/drawio.html', '/x/drawio/render']) expect([path, cspOf(headersFor(rules, path)['content-security-policy'] ?? '').get('frame-ancestors')]).toEqual([path, ["'none'"]])
     // The app may frame its own page: its frame-src is its default-src, this site.
     expect(csp.get('frame-src') ?? csp.get('default-src')).toEqual(["'self'"])
   })
@@ -137,7 +137,7 @@ describe('the Content-Security-Policy of the app', () => {
 
 describe('the other headers', () => {
   it('no referrer ever (the friend link and the token never leak), no type sniffing, no camera', () => {
-    for (const path of ['/', '/friend', '/assets/index-abc.js', '/sw.js']) {
+    for (const path of ['/', '/friend', '/open', '/assets/index-abc.js', '/sw.js']) {
       const h = headersFor(rules, path)
       expect([path, h['referrer-policy'], h['x-content-type-options']]).toEqual([path, 'no-referrer', 'nosniff'])
       expect(h['permissions-policy']).toMatch(/(^|, )camera=\(\)(,|$)/)
@@ -160,7 +160,7 @@ describe('the other headers', () => {
   })
 
   it('the pages, the worker, the manifest and the version: always asked again', () => {
-    for (const path of ['/', '/index.html', '/friend', '/friend.html', '/group', '/group.html', '/join', '/join.html', '/sw.js', '/manifest.webmanifest', '/version.txt', '/appearance-boot.js']) {
+    for (const path of ['/', '/index.html', '/friend', '/friend.html', '/group', '/group.html', '/join', '/join.html', '/open', '/open.html', '/sw.js', '/manifest.webmanifest', '/version.txt', '/appearance-boot.js']) {
       expect([path, headersFor(rules, path)['cache-control']]).toEqual([path, 'no-cache'])
     }
   })

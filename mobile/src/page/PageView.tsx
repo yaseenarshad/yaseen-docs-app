@@ -169,7 +169,7 @@ export default function PageView({ path: opened, at, heading }: { path: string; 
   }, [vault, path, title, foldingOn])
   // "⋯" → Find in page, Headings (each a lazy chunk), Collapse all; YAZ-5498: the full title when the top bar cuts it.
   const writable = typeof text === 'string' && commentsPort !== null
-  const tools = usePageTools(host, { title, path, folds: foldsNow, folding: writable ? folding : null, sticky: writable ? sticky : null, wide: writable ? wide : null })
+  const tools = usePageTools(host, { title, path, id: record?.id ?? null, folds: foldsNow, folding: writable ? folding : null, sticky: writable ? sticky : null, wide: writable ? wide : null })
   // The Mac's properties chip at the right of the title; the rows open under it, in the page.
   const props = usePageProperties({ path, record, data, door, slot: sameTitle ? propsSlot : null })
 

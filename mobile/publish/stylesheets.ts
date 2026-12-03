@@ -60,8 +60,9 @@ export function appStylesheets(): string[] {
   return [...new Set([...app.sheets, ...stylesheetsFrom(app.scripts)])]
 }
 export function landingStylesheets(): string[] {
-  const page = pageParts('friend.html')
-  return [...new Set([...page.sheets, ...stylesheetsFrom(page.scripts)])]
+  const friend = pageParts('friend.html')
+  const open = pageParts('open.html')
+  return [...new Set([...friend.sheets, ...stylesheetsFrom(friend.scripts), ...open.sheets, ...stylesheetsFrom(open.scripts)])]
 }
 /** Every stylesheet the phone's production build loads. */
 export const phoneStylesheets = (): string[] => [...new Set([...appStylesheets(), ...landingStylesheets()])]

@@ -98,7 +98,7 @@ describe('the card view\'s card ⋯ (YAZ-5504, YAZ-5527)', () => {
     // The top bar's ⋯: the page's tools only.
     await h!.click('Card tools')
     const tools = h!.host.querySelector<HTMLElement>('.page-tools__menu')!
-    expect(rows(tools)).toEqual(['🔍 Find in card'])
+    expect(rows(tools)).toEqual(['🔍 Find in card', '🔗 Copy link'])
     expect(tools.querySelector('[data-action]')).toBeNull()
     await wait(100)
     expect(h!.host.querySelector('[data-action]')).toBeNull()

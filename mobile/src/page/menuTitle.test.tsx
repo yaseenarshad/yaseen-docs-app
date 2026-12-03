@@ -100,12 +100,12 @@ describe('YAZ-5498: the ⋯ menu shows the full title when the top bar cuts it',
     cut = true
     expect(await menuTitle(h)).toEqual({ name: LONG, folder: 'travel / 2026' })
     // YAZ-5568: its `# Week` folds (it is not the page's title), so ⋯ has Collapse all too.
-    expect(items(h)).toEqual(['🔍 Find in page', '☰ Headings', '↗ Share page with friend or group…', 'Collapse all'])
+    expect(items(h)).toEqual(['🔍 Find in page', '☰ Headings', '🔗 Copy link', '↗ Share page with friend or group…', 'Collapse all'])
     // Closed and opened again with the title fitting (the phone turned): no title.
     await h.click('Page tools')
     cut = false
     expect(await menuTitle(h)).toBeNull()
-    expect(items(h)).toEqual(['🔍 Find in page', '☰ Headings', '↗ Share page with friend or group…', 'Collapse all'])
+    expect(items(h)).toEqual(['🔍 Find in page', '☰ Headings', '🔗 Copy link', '↗ Share page with friend or group…', 'Collapse all'])
   })
 
   it('a page at the vault\'s top: the full title, no folder line', async () => {
@@ -123,7 +123,7 @@ describe('YAZ-5498: the ⋯ menu shows the full title when the top bar cuts it',
     await waitFor(h, () => h!.host.querySelector('.card-view__card .card__body') !== null)
     cut = true
     expect(await menuTitle(h, 'Card tools')).toEqual({ name: 'la biblioteca', folder: null })
-    expect(items(h).slice(-1)).toEqual(['🔍 Find in card'])
+    expect(items(h)).toEqual(['🔍 Find in card', '🔗 Copy link'])
     expect(items(h)).not.toContain('☰ Headings')
     await h.click('Card tools')
     cut = false
@@ -142,7 +142,9 @@ describe('YAZ-5498: the ⋯ menu shows the full title when the top bar cuts it',
     expect(await menuTitle(h, 'Card tools')).toBeNull()
   })
 
-  it('a drawing: its ⋯ has Copy path; cut, its name and its folder at the top; fits, none', async () => {
+  it('a drawing: its ⋯ has Copy path and Copy link; cut, its name and its folder at the top; fits, none', async () => {
+    const write = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } })
     h = await openSearch()
     await h.click(/^plans, folder/)
     await waitFor(h, () => h!.button('deep plan, drawing') !== null)
@@ -150,8 +152,11 @@ describe('YAZ-5498: the ⋯ menu shows the full title when the top bar cuts it',
     await waitFor(h, () => h!.host.querySelector('.topbar__title')?.textContent === 'deep plan')
     cut = true
     expect(await menuTitle(h)).toEqual({ name: 'deep plan', folder: 'plans' })
-    expect(items(h)).toEqual(['⧉ Copy path'])
-    await h.click('Page tools')
+    expect(items(h)).toEqual(['⧉ Copy path', '🔗 Copy link'])
+    await h.click('🔗 Copy link')
+    await h.settle()
+    expect(write).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/docs\.yaseenarshad\.com\/open#r=.+&p=plans\/deep%20plan\.excalidraw$/))
+    expect(h.host.querySelector('[role="status"].toast')?.textContent).toBe('Copied link')
     cut = false
     expect(await menuTitle(h)).toBeNull()
   })

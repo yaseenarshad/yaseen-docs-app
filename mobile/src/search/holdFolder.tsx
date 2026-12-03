@@ -122,17 +122,28 @@ export function useFolderHold(): { hold: (path: string, label: string) => HoldPr
     liftGuard.current = null
     setMenu(null)
   }
-  // "Copy path" closes the menu; its toast, or the path to copy by hand, stays over Search (`useCopyPath`).
-  const { copyPath, layer: copied } = useCopyPath()
+  // "Copy path" / "Copy link" closes the menu; its toast, or the value to copy by hand, stays over Search (`useCopyPath`).
+  const app = useApp()
+  const { copyPath, copyLink, layer: copied } = useCopyPath()
   const copy = (path: string) => {
     close()
     void copyPath(path)
+  }
+  const copyFolderLink = (path: string) => {
+    close()
+    const repo = app.vault?.repo
+    const key = app.vaultKey
+    if (!repo || !key) return
+    void import('../app/copyDocsLink').then(async ({ buildMobileDocsLinkFromStore }) => {
+      const link = await buildMobileDocsLinkFromStore(app.services.store, key, repo, { path, isFolder: true })
+      if (link !== null) await copyLink(link)
+    })
   }
   return {
     hold,
     layer: (
       <>
-        {menu !== null && <FolderMenu folder={menu} onClose={close} onCopy={copy} />}
+        {menu !== null && <FolderMenu folder={menu} onClose={close} onCopy={copy} onCopyLink={copyFolderLink} />}
         {copied}
       </>
     ),
@@ -140,7 +151,17 @@ export function useFolderHold(): { hold: (path: string, label: string) => HoldPr
 }
 
 /** The folder's menu, at the bottom of the screen over a dim, as the phone's own action sheets. */
-function FolderMenu({ folder, onClose, onCopy }: { folder: { path: string; label: string }; onClose(): void; onCopy(path: string): void }) {
+function FolderMenu({
+  folder,
+  onClose,
+  onCopy,
+  onCopyLink,
+}: {
+  folder: { path: string; label: string }
+  onClose(): void
+  onCopy(path: string): void
+  onCopyLink(path: string): void
+}) {
   const app = useApp()
   const first = useRef<HTMLButtonElement>(null)
   // An overlay of the app's one stack: a Back closes the menu, and Search stays.
@@ -167,6 +188,11 @@ function FolderMenu({ folder, onClose, onCopy }: { folder: { path: string; label
         <button type="button" role="menuitem" className="hold-menu__item" onClick={() => onCopy(folder.path)}>
           Copy path
         </button>
+        {app.vault !== null && (
+          <button type="button" role="menuitem" className="hold-menu__item" onClick={() => onCopyLink(folder.path)}>
+            Copy link
+          </button>
+        )}
         <button type="button" role="menuitem" className="hold-menu__item hold-menu__item--cancel" onClick={onClose}>
           Cancel
         </button>

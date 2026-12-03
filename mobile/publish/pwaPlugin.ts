@@ -15,7 +15,7 @@ import { drawioFiles } from './drawioPhone'
  */
 
 /** The page files under the address the host serves them at (`html_handling: auto-trailing-slash`). */
-const SERVED: Record<string, string> = { 'index.html': '/', 'friend.html': '/friend', 'group.html': '/group', 'join.html': '/join' }
+const SERVED: Record<string, string> = { 'index.html': '/', 'friend.html': '/friend', 'group.html': '/group', 'join.html': '/join', 'open.html': '/open' }
 /** YAZ-5290: the landing page serves the three shared links; `group.html` and `join.html` are copies of `friend.html`. */
 const LANDING_COPIES = ['group.html', 'join.html']
 /**
@@ -97,6 +97,8 @@ export function notecardsPwa(): Plugin {
       const files = shellFiles([...Object.keys(bundle), ...LANDING_COPIES], publicFiles, [...drawioChunks, ...drawingChunks])
       const landingChunk = Object.values(bundle).find((o) => o.type === 'chunk' && o.isEntry && /\/friend\.html$/.test(o.facadeModuleId ?? ''))
       if (!landingChunk) this.error('notecards-pwa: no entry chunk for friend.html')
+      const openChunk = Object.values(bundle).find((o) => o.type === 'chunk' && o.isEntry && /\/open\.html$/.test(o.facadeModuleId ?? ''))
+      if (!openChunk) this.error('notecards-pwa: no entry chunk for open.html')
       const entryChunk = Object.values(bundle).find((o) => o.type === 'chunk' && o.isEntry && /\/index\.html$|\/src\/main\.tsx$/.test(o.facadeModuleId ?? ''))
       if (!entryChunk) this.error('notecards-pwa: no entry chunk for index.html')
       const hash = createHash('sha256')
@@ -112,11 +114,12 @@ export function notecardsPwa(): Plugin {
       }
       const entry = `/${entryChunk.fileName}`
       const landing = `/${landingChunk.fileName}`
+      const openEntry = `/${openChunk.fileName}`
       const shell: ShellBuild = {
         version: hash.digest('hex').slice(0, 16),
         files,
         entry,
-        pages: { '/': entry, '/friend': landing, '/group': landing, '/join': landing },
+        pages: { '/': entry, '/friend': landing, '/group': landing, '/join': landing, '/open': openEntry },
         drawio,
         drawioChunks: drawioChunks.map((f) => `/${f}`),
         drawingChunks: drawingChunks.map((f) => `/${f}`),

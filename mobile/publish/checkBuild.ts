@@ -66,7 +66,7 @@ export const NOT_FIRST_LOAD: RegExp[] = [
 export const NEVER_BUNDLED: RegExp[] = [/^mobile\/src\/dev\//, /\.test\.[cm]?[jt]sx?$/, /(^|\/|\.)testing\.[cm]?[jt]sx?$/, /\.research\.[cm]?[jt]sx?$/, /fixture/i, /cssAudit/, /^mobile\/src\/friends\/check\d+\//]
 
 /** The files the publish needs. */
-export const PARTS = ['index.html', 'friend.html', 'group.html', 'join.html', '_headers', 'sw.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'version.txt', 'appearance-boot.js']
+export const PARTS = ['index.html', 'friend.html', 'group.html', 'join.html', 'open.html', '_headers', 'sw.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'version.txt', 'appearance-boot.js']
 export const missingParts = (paths: string[]) => PARTS.filter((p) => !paths.includes(p))
 
 const TEXT = /\.(html|js|css|webmanifest|json|svg|txt)$|^_headers$/
@@ -88,11 +88,13 @@ export function main() {
   const first = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1])
   const friendHtml = readFileSync(join(dist, 'friend.html'), 'utf8')
   const friend = [...friendHtml.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1])
-  const lazy = paths.filter((p) => p.startsWith('assets/') && !first.includes(p) && !friend.includes(p) && p.endsWith('.js'))
+  const openHtml = readFileSync(join(dist, 'open.html'), 'utf8')
+  const openAssets = [...openHtml.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1])
+  const lazy = paths.filter((p) => p.startsWith('assets/') && !first.includes(p) && !friend.includes(p) && !openAssets.includes(p) && p.endsWith('.js'))
   const sw = readFileSync(join(dist, 'sw.js'), 'utf8')
   const shell = JSON.parse(/\bfiles:(\[[^\]]*\])/.exec(sw)?.[1] ?? '[]') as string[]
   if (/THE KILL SWITCH/.test(sw)) console.log('  sw.js is THE KILL SWITCH (YAZ-5285): it clears the shell caches and unregisters')
-  const fileOf = (served: string) => (served === '/' ? 'index.html' : /^\/(friend|group|join)$/.test(served) ? `${served.slice(1)}.html` : served.slice(1))
+  const fileOf = (served: string) => (served === '/' ? 'index.html' : /^\/(friend|group|join|open)$/.test(served) ? `${served.slice(1)}.html` : served.slice(1))
   const sum = (list: string[]) => list.map(size).reduce((a, b) => ({ raw: a.raw + b.raw, gz: a.gz + b.gz }), { raw: 0, gz: 0 })
 
   console.log('\nYaseen Docs build (YAZ-5087)')
@@ -102,6 +104,8 @@ export function main() {
   for (const p of lazy) console.log(`  lazy        ${p.padEnd(34)} ${kb(size(p).raw).padStart(10)}  gzip ${kb(size(p).gz)}`)
   const fr = sum(friend)
   console.log(`  friend page (/friend: friend.html and ${friend.length} files) ${kb(fr.raw)}  gzip ${kb(fr.gz)}`)
+  const op = sum(openAssets)
+  console.log(`  open page   (/open: open.html and ${openAssets.length} files) ${kb(op.raw)}  gzip ${kb(op.gz)}`)
   const s = sum(shell.map(fileOf))
   console.log(`  sw.js       ${kb(size('sw.js').raw)} (gzip ${kb(size('sw.js').gz)}); the worker keeps ${shell.length} files: ${kb(s.raw)} (gzip ${kb(s.gz)} on the wire)`)
 

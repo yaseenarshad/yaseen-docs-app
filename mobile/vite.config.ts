@@ -209,7 +209,7 @@ export default defineConfig({
     // YAZ-5440: React's default export IS its `module.exports` (React sets no `__esModule`). Said so, the shared React of
     // the first load needs no CommonJS default helper for the drawing engine, which imports React's default export.
     commonjsOptions: { defaultIsModuleExports: (id: string) => (/node_modules\/(react|react-dom)\//.test(id) ? true : 'auto') },
-    // Two pages: the app, and the friend landing page (`/friend`, round 10 item 7).
-    rollupOptions: { input: { index: `${here}index.html`, friend: `${here}friend.html` } },
+    // Three pages: the app, the friend landing page (`/friend`), and the portable link launcher (`/open`, YAZ-6789).
+    rollupOptions: { input: { index: `${here}index.html`, friend: `${here}friend.html`, open: `${here}open.html` } },
   },
 })

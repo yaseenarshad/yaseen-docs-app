@@ -5,7 +5,7 @@ import { cleanToken } from '../auth/input'
 import type { SignInOutcome } from '../auth/signIn'
 import { vaultId } from '../store'
 import { Confirm } from './Confirm'
-import { Frame, Problem } from './Frame'
+import { Frame, OpenLinkNoticeBanner, Problem } from './Frame'
 import { InstallHint } from './InstallHint'
 import { lazyScreen } from './LazyScreen'
 import { GITHUB_CHOOSE_REPOS } from '../auth/githubAppConfig'
@@ -121,7 +121,11 @@ export function SignIn({ mode }: { mode: SignInMode }) {
   const ready = app.phase === 'ready'
   const title = mode.kind === 'first' ? 'Yaseen Docs' : mode.kind === 'add' ? 'Add a vault' : 'Sign in again'
   return (
-    <Frame title={title} back={mode.kind === 'first' || (mode.kind === 'again' && !ready) ? undefined : () => app.go({ type: 'back' })}>
+    <Frame
+      title={title}
+      back={mode.kind === 'first' || (mode.kind === 'again' && !ready) ? undefined : () => app.go({ type: 'back' })}
+      notice={mode.kind === 'add' ? undefined : <OpenLinkNoticeBanner />}
+    >
       {mode.kind !== 'again' && (step === 'start' || step === 'token') && picking === null && <InstallHint />}
       {picking !== null ? (
         <RepoPicker
