@@ -24,6 +24,7 @@ import type { VaultIcons } from './vaultIcons'
 import type { RendererCommand, RendererReply } from './automationNavigation'
 import type { FilesOrderState, FilesSort } from './filesOrder'
 import type { DeckFilePayload, DeckSettingsPayload, DeckTreePayload, DeckVaultConfig, FriendsBoardPayload } from './friendsApi'
+import type { CopyDocsLinkRequest, CopyDocsLinkResult, DocsLinkRecoveryRequest, OpenFileLanding } from './links'
 
 /** Result of `fs:backfill-created` (YAZ-6168): how many files were stamped and how many were skipped. */
 export interface BackfillCreatedResult {
@@ -568,10 +569,12 @@ export const CONTRACT = {
     /** View › Canvas Background › a pick (drawings only): the visible drawing takes `color`. */
     onCanvasBackground: push<string>('menu:canvas-background'),
   },
-  /** Deep links (E1, GRO-2171): main parses a `yaseendocs://` URL (`shared/links.ts`) and routes it to the best window. */
+  /** Deep links (E1, GRO-2171; portable Docs links YAZ-6786): main parses URLs (`shared/links.ts`) and routes them to the best window. */
   link: {
-    /** A link resolved to this window: open `path` (guaranteed inside this window's root). */
-    onOpenFile: push<string>('link:open-file'),
+    /** A link resolved to this window: open `path` (or structured `OpenFileLanding` for folder pages, cards, inline drawings, lines). */
+    onOpenFile: push<string | OpenFileLanding>('link:open-file'),
+    /** A Docs link's item or vault was not found locally (YAZ-6786 D2): show actionable Sync / Folder recovery sheet. */
+    onRecovery: push<DocsLinkRecoveryRequest>('link:recovery'),
     /** Another window moved a tab here (YAZ-3091 D1, D5): add it as a new active tab with its name and page view. */
     onTakeTab: push<MovedTab>('link:take-tab'),
     /** Another window moved its Inbox tab here, or opened one in this new window (YAZ-5054): open the Inbox, or go to the one open. */
@@ -600,7 +603,17 @@ export const CONTRACT = {
     onSidebarStart: push<{ root?: string; sidebarStart: VaultAppSidebarStart }>('link:sidebar-start'),
     /** A link could not be opened (bad URL, unsupported, missing or non-regular file): show `message` unobtrusively. */
     onNotice: push<string>('link:notice'),
-    /** This window's three listeners above are on (YAZ-2589 A2): main sends the pushes it held while the page loaded. */
+    /** Build and copy a portable Docs link (`https://docs.yaseenarshad.com/open#...`) with rich HTML + plain text (YAZ-6786). */
+    copy: invoke<[req: CopyDocsLinkRequest], CopyDocsLinkResult>('link:copy', 1),
+    /** Route a portable Docs URL (`https://docs.yaseenarshad.com/open#...`) or `yaseendocs://` URL directly in-app (YAZ-6786). */
+    openDocsUrl: invoke<[url: string], void>('link:open-docs-url', 1),
+    /** Route an existing absolute path to its own Vault App / window (replaces legacy `askToAdd`; YAZ-6786 D3). */
+    openPathInVault: invoke<[req: { path: string; rootOverride?: string | null; isFolderPage?: boolean }], void>('link:open-path-in-vault', 1),
+    /** Case A recovery (YAZ-6786 D2): run built-in GitHub sync pull on `vaultRoot`, re-resolve `url`, and open if found. */
+    syncAndRetry: invoke<[req: { vaultRoot: string; url: string }], { ok: boolean; reason?: string }>('link:sync-and-retry', 1),
+    /** Case B recovery (YAZ-6786 D2): pick an existing local folder via native dialog, register/open it, and resolve `url`. */
+    pickFolderAndRetry: invoke<[req: { url: string }], { ok: boolean; cancelled?: true; reason?: string }>('link:pick-folder-and-retry', 1),
+    /** This window's listeners above are on (YAZ-2589 A2): main sends the pushes it held while the page loaded. */
     ready: invoke<[], void>('link:ready', 0),
   },
   /** The file lifecycle (Links E1 GRO-2194, GRO-2272, YAZ-1674): each change is one invoke plus a push to EVERY window, its own included. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FILES_PREVIEW_FRAME } from '@shared/types'
-import { FILES_PREVIEW_OPTIONS, blockFileNavigation, createWindowOpenHandler } from './windowOpenPolicy'
+import { FILES_PREVIEW_OPTIONS, blockFileNavigation, createWindowOpenHandler, handleWillNavigate } from './windowOpenPolicy'
 
 describe('createWindowOpenHandler', () => {
   it.each(['https://example.com', 'http://example.com', 'mailto:yasin@example.com', 'tel:+14805551212', 'ftp://example.com/file']) (
@@ -77,5 +77,19 @@ describe('blockFileNavigation (YAZ-3253 S21)', () => {
     const block = (url: string) => blockFileNavigation({ url, preventDefault: vi.fn() })
     expect([block('file:///Users/yasin/vault/a%20b.md'), block('file:///Users/yasin/vault/Plans/')]).toEqual(['/Users/yasin/vault/a b.md', '/Users/yasin/vault/Plans'])
     expect([block('app://yaseen/index.html'), block('not a url')]).toEqual([null, null])
+  })
+})
+
+describe('handleWillNavigate (YAZ-6786 defense-in-depth)', () => {
+  it('blocks external and Docs URLs from navigating the Electron window and routes them through openLink', () => {
+    const open = vi.fn(async () => undefined)
+    const event = { url: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-12', preventDefault: vi.fn() }
+    expect(handleWillNavigate(event, event.url, open, 'https://yaseen.localhost/index.html')).toBeNull()
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith({ href: event.url })
+
+    const own = { url: 'https://yaseen.localhost/index.html?win=w1', preventDefault: vi.fn() }
+    expect(handleWillNavigate(own, own.url, open, 'https://yaseen.localhost/index.html')).toBeNull()
+    expect(own.preventDefault).not.toHaveBeenCalled()
   })
 })

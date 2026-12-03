@@ -138,6 +138,7 @@ ids.reletter/2: invoke ids:reletter ["a0","a1"]; => "answer"; !> {"code":"NOT_FO
 ids.set/3: invoke ids:set ["a0","a1","a2"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 ids.state/1: invoke ids:state ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 index/1: invoke fs:index ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
+link.copy/1: invoke link:copy ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 link.onAddVaultAndTake/1: on link:add-vault-and-take -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:add-vault-and-take
 link.onCloseTabs/1: on link:close-tabs -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:close-tabs
 link.onFocusTab/1: on link:focus-tab -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:focus-tab
@@ -147,13 +148,18 @@ link.onOpenFile/1: on link:open-file -> listener[[{"id":"0-0-0-0-0","ev":"ev","r
 link.onOpenFromFiles/1: on link:open-from-files -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:open-from-files
 link.onOpenTarget/1: on link:open-target -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:open-target
 link.onPopOutTab/1: on link:pop-out-tab -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:pop-out-tab
+link.onRecovery/1: on link:recovery -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:recovery
 link.onSendTab/1: on link:send-tab -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:send-tab
 link.onSetRoots/1: on link:set-roots -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:set-roots
 link.onSidebarStart/1: on link:sidebar-start -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:sidebar-start
 link.onTabAction/1: on link:tab-action -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:tab-action
 link.onTakeInbox/1: on link:take-inbox -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:take-inbox
 link.onTakeTab/1: on link:take-tab -> listener[[{"id":"0-0-0-0-0","ev":"ev","root":"r","properties":"props"}]]; off link:take-tab
+link.openDocsUrl/1: invoke link:open-docs-url ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
+link.openPathInVault/1: invoke link:open-path-in-vault ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
+link.pickFolderAndRetry/1: invoke link:pick-folder-and-retry ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 link.ready/0: invoke link:ready []; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
+link.syncAndRetry/1: invoke link:sync-and-retry ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 lsp.cancelInstall/0: invoke lsp:cancel-install []; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 lsp.change/2: invoke lsp:change ["a0","a1"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}
 lsp.close/1: invoke lsp:close ["a0"]; => "answer"; !> {"code":"NOT_FOUND","message":"gone","path":"/p"}

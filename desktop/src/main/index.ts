@@ -8,9 +8,9 @@ import { existsSync, statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { enableCompileCache } from 'node:module'
 import { hostname } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { fileLink, isAppLink, parseFileLink, parseWorkspaceLink } from '@shared/links'
+import { buildDocsLink, fileLink, isAppLink, parseDocsLink, parseFileLink, parseOpenLink, parseWorkspaceLink, type DocsLinkTarget, type OpenFileLanding } from '@shared/links'
 import { FILES_PREVIEW_FRAME, GITHUB_TOKEN_SECRET, MEMORY_SAMPLE_MS, placeVaults, type ClipboardPasteRequest, type FileKind, type WindowEntry } from '@shared/types'
 import { DRAWIO_HOST } from '@shared/drawio'
 import { CONTRACT, SPECIAL } from '@shared/ipc'
@@ -57,14 +57,17 @@ import { watchSelectionColour } from './selectionColour'
 import { registerSelectionColourIpc } from './ipc/selectionColour'
 import { appZoomFactor, subscribeAppZoom } from './appZoom'
 import { APP_NAME, STATE_FILE, applyUserDataOverride } from './userData'
-import { flushDiaries, flushIndexCache, initIndexCache } from './vaultIndex'
+import { flushDiaries, flushIndexCache, getIndex, initIndexCache } from './vaultIndex'
+import { detectAutoSync } from './git/autoSyncDetect'
+import { resolveDocsLink } from './links/resolveDocsLink'
+import { collectKnownVaultRoots, createVaultRepoCache } from './links/vaultRepoMap'
 import { initMint, macId } from './vaultIndex/mint'
 import { createWindowManager, type RestoreTarget } from './windows'
 import { focusSingleWindow } from './singleWindowFocus'
 import { createAppShimController, isAppShimHostLaunch, type AppShimController } from './appShims'
 import { appShimLoaderPath, hostBundlePathFromExecPath, installVaultLauncher, readLauncherPlist, refreshOutdatedLaunchers, removeOrphanLauncher, removeVaultLauncher } from './vaultLauncher'
 import { dropLanded } from './dragLanding'
-import { blockFileNavigation, createWindowOpenHandler } from './windowOpenPolicy'
+import { createWindowOpenHandler, handleWillNavigate } from './windowOpenPolicy'
 import { createUpdater, runFile, shortVersion, spawnDetached } from './updater'
 
 // Before anything reads app.getPath('userData'): the workspace is named "desktop", the app is not.
@@ -113,6 +116,75 @@ function parseFriendsInviteDeepLink(rawUrl: string): { kind: 'friend' | 'group';
 
 let pendingInviteHandler: PendingInviteHandler | null = null
 const headlessShimHost = isAppShimHostLaunch(process.argv)
+const repoCache = createVaultRepoCache()
+
+/** Routes an already-resolved local `OpenFileLanding` through Vault App Shims first, then `manager.routeToFile` (YAZ-6786). */
+function routeResolvedLink(vaultRoot: string, landing: OpenFileLanding): void {
+  const { path: targetPath, ...extras } = landing
+  const hasExtras = extras.isFolderPage === true || extras.cardId !== undefined || extras.drawingIndex !== undefined || extras.line !== undefined
+  const landingExtras = hasExtras ? extras : undefined
+  const isVaultRootDir = landing.isFolderPage !== true && manager.isDir(targetPath)
+
+  if (process.platform === 'darwin' && !hiddenE2E && shims !== undefined) {
+    const route = isVaultRootDir
+      ? shims.resolveShimForVault(targetPath)
+      : shims.resolveShimForPath(targetPath, vaultRoot)
+    if (route.mode === 'connected') {
+      manager.routeToFile(targetPath, vaultRoot, undefined, route.shimKey, undefined, landingExtras)
+      return
+    }
+    if (route.mode === 'launch' && (isVaultRootDir || landing.isFolderPage === true || existsSync(targetPath))) {
+      shims.queuePendingOpen(
+        route.shimKey,
+        isVaultRootDir
+          ? {}
+          : { filePath: targetPath, rootOverride: vaultRoot, ...(landingExtras !== undefined ? { landing: landingExtras } : {}) },
+      )
+      void shims.launchApp(route.appPath)
+      return
+    }
+  }
+  manager.routeToFile(targetPath, vaultRoot, undefined, undefined, undefined, landingExtras)
+}
+
+/** Resolves a portable Docs link (`yaseendocs://open?...` or `https://docs.yaseenarshad.com/open#...`) on this Mac (YAZ-6786). */
+async function handleDocsLink(target: DocsLinkTarget): Promise<void> {
+  const orderedRoots = collectKnownVaultRoots(store.get(), {
+    liveWindowRoots: manager.orderedLiveRoots(),
+    connectedShimRoots: shims?.connectedVaultRoots(),
+  })
+  const resolved = await resolveDocsLink(target, { repoCache, orderedRoots, getIndex })
+  if (resolved.kind === 'resolved') {
+    routeResolvedLink(resolved.vaultRoot, resolved.landing)
+    return
+  }
+  if (resolved.kind === 'missing-item') {
+    const autoSync = await detectAutoSync(resolved.vaultRoot).catch(() => ({ installed: false, vaultSynced: false, supportsDeepLink: false }))
+    manager.linkRecovery({
+      kind: 'missing-item',
+      url: buildDocsLink(target),
+      target,
+      vaultRoot: resolved.vaultRoot,
+      vaultName: basename(resolved.vaultRoot),
+      repo: resolved.repo,
+      itemLabel: resolved.itemLabel,
+      autoSync,
+    })
+    return
+  }
+  if (resolved.kind === 'missing-vault') {
+    manager.linkRecovery({
+      kind: 'missing-vault',
+      url: buildDocsLink(target),
+      target,
+      vaultLabel: resolved.vaultLabel,
+      repo: resolved.repo,
+      itemLabel: resolved.itemLabel,
+    })
+    return
+  }
+  manager.linkNotice(resolved.reason)
+}
 
 /** A parsed link routes to the best window; a bad one gets the unobtrusive notice, never a dialog. */
 function handleLink(url: string): void {
@@ -149,6 +221,13 @@ function handleLink(url: string): void {
     }
     const res = manager.openVaultSet(wsId)
     if (!res.opened) manager.linkNotice(`Can't open workspace: ${wsId}`)
+    return
+  }
+  const docsTarget = parseOpenLink(url) ?? parseDocsLink(url)
+  if (docsTarget !== null) {
+    void handleDocsLink(docsTarget).catch((err: unknown) => {
+      manager.linkNotice(`Can't open link: ${err instanceof Error ? err.message : String(err)}`)
+    })
     return
   }
   const parsed = parseFileLink(url)
@@ -260,7 +339,9 @@ const manager = createWindowManager(store, {
         if (!win.isDestroyed()) win.showInactive()
       })
     }
-    win.webContents.setWindowOpenHandler(createWindowOpenHandler(openLink, entry.kind === 'files'))
+    const openLinkInApp = (req: unknown) =>
+      openLink(req, { openExternal: (u) => shell.openExternal(u), openPath: (p) => shell.openPath(p), handleAppLink: (u) => links.push(u) })
+    win.webContents.setWindowOpenHandler(createWindowOpenHandler(openLinkInApp, entry.kind === 'files'))
     // The Files window's preview popup (YAZ-3357 D9): parented to it, so it moves and closes with it; deaf to the
     // mouse, so the pointer stays on the rows; and it makes no popup of its own.
     const ownerId = win.webContents.id
@@ -284,10 +365,10 @@ const manager = createWindowManager(store, {
       previewByOwner.delete(ownerId)
       if (popup !== undefined && !popup.isDestroyed()) popup.destroy()
     })
-    // A file dropped where nothing takes it never opens in the window (YAZ-3253 S21). When it is the
-    // drag out of another window, that window asks nothing (YAZ-3263): this drop fires no `drop` event.
+    // A file dropped where nothing takes it never opens in the window (YAZ-3253 S21). External/Docs link navigations
+    // are also blocked and forwarded through `openLinkInApp` so no stray `<a>` can hijack the window (YAZ-6786).
     win.webContents.on('will-navigate', (event, url) => {
-      const file = blockFileNavigation(event, url)
+      const file = handleWillNavigate(event, url, openLinkInApp, process.env.ELECTRON_RENDERER_URL ?? DEFAULT_RENDERER_URL)
       if (file !== null) dropLanded(win.webContents, [file])
     })
     // Electron ships no default context menu (YAZ-672), so the spellchecker's squiggles would
@@ -901,6 +982,16 @@ app.whenReady().then(() => {
     onGithubAuthChange: () => friendsTokenChanged?.(),
     onOpenVaultShim: routeVaultToShim,
     onOpenWorkspaceShim: routeWorkspaceToShim,
+    handleLink: (u) => links.push(u),
+    routeResolvedLink,
+    repoCache,
+    writeClipboardRich,
+    pickFolder: async () => {
+      const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && !previewPopups.has(w))
+      const opts = { properties: ['openDirectory' as const] }
+      const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
+      return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0]
+    },
     vaultLauncher: process.platform === 'darwin'
       ? {
           supported: true,
@@ -1059,9 +1150,40 @@ app.whenReady().then(() => {
     // The copy is the app's own vault from now on (YAZ-5108): each window's identity names it, and no list of the person takes it.
     .then((copy) => setCardSkillVault(copy))
     .catch((err: unknown) => console.error(`[cardSkill] the copy failed: ${String(err)}`))
+  // Async cold-start pre-resolution for portable Docs links (`yaseendocs://open?...`, YAZ-6786 P9):
+  // bounded by 1000 ms so a cold start from a Docs link restores ONLY the linked vault or routes
+  // headlessly to its installed Vault App Shim instead of restoring unrelated `startupWindows`.
+  const pendingDocsTargets = pendingLinks.flatMap((url) => {
+    const parsed = parseOpenLink(url) ?? parseDocsLink(url)
+    return parsed === null ? [] : [parsed]
+  })
+  const pendingDocsReady =
+    pendingDocsTargets.length === 0
+      ? Promise.resolve()
+      : Promise.race([
+          (async () => {
+            const orderedRoots = collectKnownVaultRoots(store.get(), {
+              connectedShimRoots: shims?.connectedVaultRoots(),
+            })
+            const roots = await Promise.all(pendingDocsTargets.map((target) => repoCache.findLocalVault(target.vault, orderedRoots).catch(() => null)))
+            for (let i = 0; i < pendingDocsTargets.length; i++) {
+              const vaultRoot = roots[i]
+              if (vaultRoot === null) continue
+              if (process.platform === 'darwin' && !hiddenE2E && shims !== undefined) {
+                const route = shims.resolveShimForVault(vaultRoot)
+                if (route.mode !== 'host') {
+                  shimRoutedCount++
+                  continue
+                }
+              }
+              asked.push(pendingDocsTargets[i]!.item.kind === 'vault-root' ? { exact: [vaultRoot] } : vaultRoot)
+            }
+          })(),
+          new Promise<void>((done) => setTimeout(done, 1000)),
+        ])
   // The first window waits for the settings folder's first read (YAZ-3276 D4), so a theme that the other Mac
   // changed shows no flash. At most 500 ms: a slow or lost folder never holds up a launch. No folder: at once.
-  void Promise.all([Promise.race([settingsFolder.ready, new Promise((done) => setTimeout(done, 500))]), cardSkillReady, originStorageMigrated]).then(() => {
+  void Promise.all([Promise.race([settingsFolder.ready, new Promise((done) => setTimeout(done, 500))]), cardSkillReady, originStorageMigrated, pendingDocsReady]).then(() => {
     try {
       const allLinksRoutedToShims = shimRoutedCount > 0 && asked.length === 0
       if (!headlessShimHost && !allLinksRoutedToShims) {

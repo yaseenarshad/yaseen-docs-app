@@ -1,5 +1,6 @@
 import { shell } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { docsLinkToAppUrl, isAppLink, parseDocsLink } from '@shared/links'
 import { BridgeFailure, requireAbsPath } from './fsUtils'
 
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'ftp:'])
@@ -10,6 +11,8 @@ export const isExternalLinkProtocol = (protocol: string): boolean => EXTERNAL_PR
 export interface OpenLinkHost {
   openExternal(url: string): Promise<void>
   openPath(path: string): Promise<string>
+  /** Optional in-app deep-link handler (YAZ-6786): intercepts Docs HTTPS links & `yaseendocs://` with zero Chrome bounce. */
+  handleAppLink?: (url: string) => void
 }
 
 interface OpenLinkRequestLike {
@@ -34,6 +37,19 @@ export async function openLink(req: unknown, host: OpenLinkHost = shell): Promis
   if (typeof input.href !== 'string' || input.href.trim() === '') throw new BridgeFailure('BAD_REQUEST', "missing 'href'")
   const href = input.href.trim()
   if (href.startsWith('#')) throw new BridgeFailure('BAD_REQUEST', 'fragment-only links stay inside the document')
+
+  // Portable Docs HTTPS links and legacy `yaseendocs://` / `yaseendraw://` links route directly in-app (YAZ-6786 P10, W4).
+  if (host.handleAppLink !== undefined) {
+    const docsTarget = parseDocsLink(href)
+    if (docsTarget !== null) {
+      host.handleAppLink(docsLinkToAppUrl(docsTarget))
+      return
+    }
+    if (isAppLink(href)) {
+      host.handleAppLink(href)
+      return
+    }
+  }
 
   let target: URL
   try {

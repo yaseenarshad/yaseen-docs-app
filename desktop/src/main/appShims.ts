@@ -7,7 +7,7 @@
  */
 import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { fileLink, parseFileLink, type LinkOpenTarget } from '@shared/links'
+import { fileLink, parseFileLink, type LinkOpenTarget, type OpenFileLanding } from '@shared/links'
 import { stripSlash, vaultLaunchersOf, type VaultAppSidebarStart } from '@shared/types'
 import { LAUNCHER_BUNDLE_ID_PREFIX, resolveLauncherAppDirs, type LauncherPlistInfo } from './vaultLauncher'
 import type { Store } from './store'
@@ -58,6 +58,7 @@ export interface PendingShimOpen {
   filePath?: string
   rootOverride?: string | null
   openTarget?: LinkOpenTarget
+  landing?: Omit<OpenFileLanding, 'path'>
 }
 
 /** True when the host process was launched headlessly by an App Shim (`--app-shim-host`). */
@@ -271,6 +272,8 @@ export interface AppShimController<MenuT = unknown> {
   isWaitingForFirstShim(): boolean
   /** Bundle paths of all currently connected shims (for updater restart #5). */
   activeBundlePaths(): string[]
+  /** Vault roots of all currently connected single-vault shims (YAZ-6786 vault priority). */
+  connectedVaultRoots(): string[]
   /** Quit all connected shims cleanly during host `before-quit`. */
   quitAll(): void
   /** Cancel any background timers (for clean teardown in tests). */
@@ -629,7 +632,8 @@ export function createAppShimController<MenuT = unknown>(deps: AppShimController
           const handedId = await deps.windows.handoffWindowToShim(hostWinId, entry.shimKey)
           const sidebarStart = sidebarStartForShim(entry)
           if (pending?.filePath !== undefined) {
-            deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey)
+            if (pending.landing !== undefined) deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey, undefined, pending.landing)
+            else deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey)
           } else if (openTarget !== undefined && entry.workspaceId === null) {
             if (sidebarStart !== undefined) deps.windows.routeToFile(entry.vaultPath, null, openTarget, entry.shimKey, sidebarStart)
             else deps.windows.routeToFile(entry.vaultPath, null, openTarget, entry.shimKey)
@@ -640,7 +644,8 @@ export function createAppShimController<MenuT = unknown>(deps: AppShimController
             })
           }
         } else if (pending?.filePath !== undefined) {
-          deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey)
+          if (pending.landing !== undefined) deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey, undefined, pending.landing)
+          else deps.windows.routeToFile(pending.filePath, pending.rootOverride, pending.openTarget, entry.shimKey)
         } else {
           openDefaultForShim(entry, openTarget)
         }
@@ -705,6 +710,7 @@ export function createAppShimController<MenuT = unknown>(deps: AppShimController
     connectedCount: () => connected.size,
     isWaitingForFirstShim: () => waitingForFirstShim,
     activeBundlePaths: () => [...connected.values()].filter((e) => e.shim.isConnected()).map((e) => e.bundlePath),
+    connectedVaultRoots: () => [...connected.values()].filter((e) => e.workspaceId === null && !e.quitting && e.shim.isConnected()).map((e) => e.vaultPath),
 
     quitAll() {
       quittingAll = true

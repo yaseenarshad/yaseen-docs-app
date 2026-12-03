@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { fileKind } from '@shared/fileKind'
-import type { LinkOpenTarget } from '@shared/links'
+import type { DocsLinkRecoveryRequest, LinkOpenTarget, OpenFileLanding } from '@shared/links'
 import { DEFAULT_SIDEBAR_LENS, FILES_WINDOW_DEFAULT_H, FILES_WINDOW_DEFAULT_W, FILES_WINDOW_WIDE_W, SIDEBAR_DEFAULT_W, defaultRightPanelIdentity, normalizeRoots, normalizeSidebarZoom, placeVaults, rootOfPath, sameVaults, stripSlash, vaultLaunchersOf, type FilesAction, type FilesPreviewRequest, type InboxCarry, type OpenSetResult, type OpenWindowOptions, type PageView, type PopOutCarry, type RecentRoots, type ScreenPoint, type Session, type StartView, type StartupWindows, type TabAction, type TabRef, type TearOffResult, type VaultAppSidebarStart, type WindowBounds, type WindowEntry } from '@shared/types'
 import { CONTRACT, SPECIAL } from '@shared/ipc'
 import type { Store } from './store'
@@ -319,7 +319,11 @@ export interface WindowManager extends WindowLookup {
    * (`?open=inbox` or `?open=today`, YAZ-6373), forwards it to `host.onOpenTarget`. A file (E1,
    * GRO-2171): validate, then `resolveLinkTarget` routes it.
    */
-  routeToFile(path: string, rootOverride?: string | null, openTarget?: LinkOpenTarget, shimKey?: string, sidebarStart?: VaultAppSidebarStart): void
+  routeToFile(path: string, rootOverride?: string | null, openTarget?: LinkOpenTarget, shimKey?: string, sidebarStart?: VaultAppSidebarStart, landing?: Omit<OpenFileLanding, 'path'>): void
+  /** Focus-ordered vault roots of currently live non-Files windows (YAZ-6786 vault priority). */
+  orderedLiveRoots(): string[]
+  /** Push an actionable Sync / Missing Vault recovery sheet to the active window (opening Welcome if none; YAZ-6786 D2). */
+  linkRecovery(payload: DocsLinkRecoveryRequest): void
   /** Runtime-only App Shim key owning live window `id`, or undefined for host-owned windows (YAZ-6625 #1). */
   shimKeyOf(id: string): string | undefined
   /** True iff live window `id` is bound to an App Shim (YAZ-6625). */
@@ -1496,13 +1500,14 @@ export function createWindowManager(store: Store, host: WindowHost): WindowManag
       if (win !== undefined && !win.isDestroyed()) win.close()
     },
 
-    routeToFile(path, rootOverride, openTarget, shimKey, sidebarStart) {
+    routeToFile(path, rootOverride, openTarget, shimKey, sidebarStart, landing) {
       // A FOLDER from outside — a vault launcher, a link, or `open -a` — opens by itself (YAZ-6446 D1):
       // raise only a solo window on that vault, or open a new solo window, leaving any workspace window
-      // containing it untouched. A link keeps a trailing slash, and the door keys the vault's bucket by
-      // the path it is given: slash off.
+      // containing it untouched. Exception (YAZ-6786 P8): when `landing.isFolderPage === true`, the target
+      // is a subfolder page inside `rootOverride` and must open as a folder tab in that parent vault window.
       const normalized = stripSlash(path)
-      if (host.dirExists(path)) {
+      const isFolderTab = landing?.isFolderPage === true && rootOverride != null
+      if (!isFolderTab && host.dirExists(path)) {
         openVault(normalized, true, undefined, shimKey)
         if (openTarget !== undefined || sidebarStart !== undefined) {
           const matching = store
@@ -1529,7 +1534,7 @@ export function createWindowManager(store: Store, host: WindowHost): WindowManag
       }
       // Missing vault or folder link (YAZ-6373): show a clear folder-not-found notice when the path
       // is a known vault, carries a vault openTarget, or has an explicit trailing slash.
-      if (!host.exists(path) && fileKind(path) === null) {
+      if (!isFolderTab && !host.exists(path) && fileKind(path) === null) {
         const state = store.get()
         const isKnownVault = state.folders[normalized] !== undefined || state.recents.some((r) => stripSlash(r.path) === normalized)
         if (isKnownVault || openTarget !== undefined || path.endsWith('/')) {
@@ -1537,30 +1542,69 @@ export function createWindowManager(store: Store, host: WindowHost): WindowManag
           return
         }
       }
-      // Validate first (E1): a supported file kind and a live regular file. Anything off →
-      // notice, never a dialog; renderer dispatch decides Markdown editor vs read-only viewer.
-      const why = cannotOpen(path)
-      if (why !== null) {
-        linkNotice(`Can't open ${path}: ${why}`)
-        return
+      // Validate first (E1): a supported file kind and a live regular file (or live directory when `isFolderTab`).
+      if (isFolderTab) {
+        if (!host.dirExists(normalized)) {
+          linkNotice(`Can't open ${normalized}: folder not found`)
+          return
+        }
+      } else {
+        const why = cannotOpen(path)
+        if (why !== null) {
+          linkNotice(`Can't open ${path}: ${why}`)
+          return
+        }
       }
+      const targetPath = isFolderTab ? normalized : path
+      const hasLandingExtras = landing !== undefined && (landing.cardId !== undefined || landing.drawingIndex !== undefined || landing.line !== undefined || landing.isFolderPage === true)
+      const openPayload: string | OpenFileLanding = hasLandingExtras ? { path: targetPath, ...landing } : targetPath
       const state = store.get()
       // A Files window (YAZ-3357 D2) is never a link's target: it has no page to show it in.
       // When targeting a specific App Shim, consider only that shim's windows first.
       const candidates = state.windows.filter((w) => !isFilesWindow(w) && (shimKey === undefined || windowShims.get(w.id) === shimKey))
-      const target = resolveLinkTarget(path, candidates, state.recents, rootOverride)
+      const target = resolveLinkTarget(targetPath, candidates, state.recents, rootOverride)
       if (target.kind === 'new') {
-        openWindowInternal({ root: target.root, file: target.file }, undefined, shimKey)
+        const newId = openWindowInternal({ root: target.root, file: target.file }, undefined, shimKey)
+        if (hasLandingExtras) {
+          const created = live.get(newId)
+          if (created !== undefined && !created.isDestroyed()) sendLink(created, CONTRACT.link.onOpenFile.channel, openPayload)
+        }
         return
       }
       const win = live.get(target.id)
       if (win === undefined || win.isDestroyed()) {
         // A stored entry with no live window (mid-close race): fall back to a fresh window on its root.
-        openWindowInternal({ root: target.root, file: path }, undefined, shimKey)
+        const newId = openWindowInternal({ root: target.root, file: targetPath }, undefined, shimKey)
+        if (hasLandingExtras) {
+          const created = live.get(newId)
+          if (created !== undefined && !created.isDestroyed()) sendLink(created, CONTRACT.link.onOpenFile.channel, openPayload)
+        }
         return
       }
       focusWindow(win)
-      sendLink(win, CONTRACT.link.onOpenFile.channel, path)
+      sendLink(win, CONTRACT.link.onOpenFile.channel, openPayload)
+    },
+
+    orderedLiveRoots() {
+      const state = store.get()
+      const byId = new Map(state.windows.map((w) => [w.id, w]))
+      const ids = [...new Set([...focusOrder, ...live.keys()])]
+      const roots: string[] = []
+      for (const id of ids) {
+        const win = live.get(id)
+        const entry = byId.get(id)
+        if (win === undefined || win.isDestroyed() || entry === undefined || isFilesWindow(entry)) continue
+        for (const r of entry.roots) roots.push(stripSlash(r))
+      }
+      return roots
+    },
+
+    linkRecovery(payload) {
+      if (live.size === 0 && !quitting) openWindow({ root: null, file: null })
+      const win = [live.get(focusOrder[0]), ...live.values()].find((w) => w !== undefined && !w.isDestroyed())
+      if (win === undefined) return
+      focusWindow(win)
+      sendLink(win, CONTRACT.link.onRecovery.channel, payload)
     },
 
     shimKeyOf: (id) => windowShims.get(id),

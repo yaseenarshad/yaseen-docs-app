@@ -98,4 +98,18 @@ describe('openLink', () => {
       path: '/vault/missing.pdf',
     })
   })
+
+  it('intercepts portable Docs HTTPS links and legacy yaseendocs:// links in-app without opening a browser (YAZ-6786 P10, W4)', async () => {
+    const handleAppLink = vi.fn()
+    const os = { ...host(), handleAppLink }
+
+    await openLink({ href: 'https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-12' }, os)
+    expect(handleAppLink).toHaveBeenCalledWith('yaseendocs://open?r=demandkit/ops&id=YAZ-12')
+    expect(os.openExternal).not.toHaveBeenCalled()
+
+    handleAppLink.mockClear()
+    await openLink({ href: 'yaseendocs:///Users/me/vault/Note.md' }, os)
+    expect(handleAppLink).toHaveBeenCalledWith('yaseendocs:///Users/me/vault/Note.md')
+    expect(os.openExternal).not.toHaveBeenCalled()
+  })
 })

@@ -1,9 +1,10 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions } from 'electron'
+import { isAppLink } from '@shared/links'
 import { FILES_PREVIEW_FRAME, type OpenLinkRequest } from '@shared/types'
 import { isExternalLinkProtocol } from './fs/openLink'
-import { isRendererHost } from './rendererUrl'
+import { isRendererHost, isRendererUrl } from './rendererUrl'
 
 export type LinkOpener = (req: OpenLinkRequest) => Promise<void>
 
@@ -22,6 +23,10 @@ export type WindowOpenAnswer = { action: 'deny' } | { action: 'allow'; overrideB
 export function createWindowOpenHandler(open: LinkOpener, filesPreview = false) {
   return ({ url, frameName }: { url: string; frameName?: string }): WindowOpenAnswer => {
     if (filesPreview && url === 'about:blank' && frameName === FILES_PREVIEW_FRAME) return { action: 'allow', overrideBrowserWindowOptions: FILES_PREVIEW_OPTIONS }
+    if (isAppLink(url)) {
+      void open({ href: url }).catch(() => undefined)
+      return { action: 'deny' }
+    }
     try {
       const parsed = new URL(url)
       if (isExternalLinkProtocol(parsed.protocol) && !isRendererHost(parsed.hostname)) void open({ href: url }).catch(() => undefined)
@@ -30,6 +35,34 @@ export function createWindowOpenHandler(open: LinkOpener, filesPreview = false) 
     }
     return { action: 'deny' }
   }
+}
+
+/**
+ * Defense-in-depth `will-navigate` guard (YAZ-6786): blocks both dropped `file:` URLs (returning the
+ * dropped file path for `dropLanded`) AND any stray external/Docs link navigation (e.g. a link in a
+ * rendered comment or HTML surface) so no link can ever replace the Electron renderer window.
+ */
+export function handleWillNavigate(
+  event: { url?: string; preventDefault: () => void },
+  url: string,
+  open: LinkOpener,
+  rendererUrl: string,
+): string | null {
+  const file = blockFileNavigation(event, url)
+  if (file !== null) return file
+  const raw = event.url ?? url ?? ''
+  if (raw === '' || raw === 'about:blank' || isRendererUrl(raw, rendererUrl)) return null
+  try {
+    const target = new URL(raw)
+    if (target.protocol === 'app:') return null
+    event.preventDefault()
+    if (isAppLink(raw) || (isExternalLinkProtocol(target.protocol) && !isRendererHost(target.hostname))) {
+      void open({ href: raw }).catch(() => undefined)
+    }
+  } catch {
+    event.preventDefault()
+  }
+  return null
 }
 
 /**

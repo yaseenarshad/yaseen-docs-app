@@ -35,6 +35,9 @@ import { registerFocusFoldersIpc } from './focusFolders'
 import { registerFsIpc } from './fs'
 import { registerGithubIpc } from './github'
 import { registerHomeIpc } from './home'
+import { registerLinksIpc } from './links'
+import { createVaultRepoCache, type VaultRepoCache } from '../links/vaultRepoMap'
+import { getIndex } from '../vaultIndex'
 import { registerCardFormatsIpc } from './cardFormats'
 import { registerLspIpc } from './lsp'
 import { registerMediaLibraryIpc } from './mediaLibrary'
@@ -83,11 +86,21 @@ export type IpcPlaces = ShareIpcPlaces & {
   onOpenVaultShim?: (path: string) => boolean
   /** Optional macOS App Shim hook for in-app workspace opens (`window:open-set`, YAZ-6620 D3). */
   onOpenWorkspaceShim?: (workspaceId: string) => import('@shared/types').OpenSetResult | null
+  /** Optional in-app deep-link handler (YAZ-6786). */
+  handleLink?: (url: string) => void
+  /** Optional resolved Docs-link router (shim-first + `routeToFile`; YAZ-6786). */
+  routeResolvedLink?: (vaultRoot: string, landing: import('@shared/links').OpenFileLanding) => void
+  /** Optional shared `VaultRepoCache` instance (YAZ-6786). */
+  repoCache?: VaultRepoCache
+  /** Optional rich clipboard writer (`{ text, html }`) for `link:copy` (YAZ-6786). */
+  writeClipboardRich?: (data: { text: string; html: string }) => void | Promise<void>
+  /** Optional native folder picker for missing-vault recovery (YAZ-6786). */
+  pickFolder?: () => Promise<string | null>
 }
 
 export function registerIpc(store: Store, windows: WindowManagerIpc, places: IpcPlaces, settingsFolder: Pick<SettingsFolder, 'missing' | 'hasOtherMacs' | 'settled'>): { sync: GitSyncManager; githubAuth: GithubAuthManager; secrets: Secrets; lsp: LspPool; libraryMoves: LibraryMoves } {
   const { userData } = places
-  registerFsIpc(store, windows)
+  registerFsIpc(store, windows, { handleAppLink: places.handleLink })
   registerCardSkillIpc(store, windows)
   // The folder window's pick of an outside pictures folder is what lets the app write there (YAZ-3943 demo round 3).
   // Settings' pick is approved at once; the cog's waits here until its move is confirmed (YAZ-4074 6A item 3).
@@ -176,6 +189,17 @@ export function registerIpc(store: Store, windows: WindowManagerIpc, places: Ipc
     },
     { auth: githubAuth, openExternal: places.openExternal, openPath: places.openPath },
   )
+  const repoCache = places.repoCache ?? createVaultRepoCache()
+  registerLinksIpc({
+    store,
+    repoCache,
+    getIndex,
+    writeClipboard: places.writeClipboardRich ?? (() => undefined),
+    handleLink: places.handleLink ?? (() => undefined),
+    routeResolved: places.routeResolvedLink ?? (() => undefined),
+    syncNow: (root) => sync.syncNow(root),
+    pickFolder: places.pickFolder ?? (async () => null),
+  })
   setReadOnlyRootChecker(isTransientReadOnly)
   moves = moveSettingsIntoVaults(store, [DAILY_PAGES_MOVE, PAGE_SPACING_MOVE, NEW_PLACES_MOVE, ICON_LOOK_MOVE, CARD_LOOK_MOVE, ...tableLookMoves(store.slotTimeToMove()), FOLDER_PAGES_MOVE], async (root) => {
     if (isTransientReadOnly(root)) return false

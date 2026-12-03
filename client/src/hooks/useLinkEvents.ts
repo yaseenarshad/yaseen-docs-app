@@ -1,10 +1,15 @@
 import { useEffect } from 'react'
+import type { DocsLinkRecoveryRequest, OpenFileLanding } from '@shared/links'
 import type { FilesAction, InboxCarry, MovedTab, TabAction, TabRef, VaultAppSidebarStart } from '@shared/types'
 import { api } from '../api'
 
 interface UseLinkEventsOptions {
   /** A yaseendocs:// link resolved to this window: open `path` (guaranteed inside this window's root). */
   onOpenFile: (path: string) => void
+  /** A structured deep link resolved to this window (folder page, card, inline drawing, line; YAZ-6786). */
+  onOpenLanding?: (landing: OpenFileLanding) => void
+  /** A Docs link's item or vault was missing locally: show actionable Sync / Folder recovery sheet (YAZ-6786 D2). */
+  onRecovery?: (req: DocsLinkRecoveryRequest) => void
   /** A link could not be opened: show `message` unobtrusively (never a dialog). */
   onNotice: (message: string) => void
   /** Another window moved a tab here (YAZ-3091 D1, D5): its page, with its name and page view when it has them. */
@@ -41,10 +46,15 @@ interface UseLinkEventsOptions {
  * D3, D13). Every listener is on BEFORE `link.ready`: main sends what it held at that call, and a push with no
  * listener is lost. The board's seven are optional: a window without them hears nothing of the board.
  */
-export function useLinkEvents({ onOpenFile, onNotice, onTakeTab, onFocusTab, onCloseTabs, onSendTab, onSetRoots, onPopOutTab, onAddVaultAndTake, onHighlightTab, onTabAction, onOpenFromFiles, onTakeInbox, onOpenTarget, onSidebarStart }: UseLinkEventsOptions): void {
+export function useLinkEvents({ onOpenFile, onOpenLanding, onRecovery, onNotice, onTakeTab, onFocusTab, onCloseTabs, onSendTab, onSetRoots, onPopOutTab, onAddVaultAndTake, onHighlightTab, onTabAction, onOpenFromFiles, onTakeInbox, onOpenTarget, onSidebarStart }: UseLinkEventsOptions): void {
   useEffect(() => {
     const offs = [
-      api.link.onOpenFile(onOpenFile),
+      api.link.onOpenFile((payload) => {
+        if (typeof payload === 'string') onOpenFile(payload)
+        else if (onOpenLanding !== undefined) onOpenLanding(payload)
+        else onOpenFile(payload.path)
+      }),
+      ...(onRecovery === undefined || typeof window.yaseenDocs?.link?.onRecovery !== 'function' ? [] : [api.link.onRecovery(onRecovery)]),
       api.link.onNotice(onNotice),
       api.link.onTakeTab(onTakeTab),
       ...(onFocusTab === undefined ? [] : [api.link.onFocusTab(onFocusTab)]),
@@ -65,5 +75,5 @@ export function useLinkEvents({ onOpenFile, onNotice, onTakeTab, onFocusTab, onC
     return () => {
       for (const off of offs) off()
     }
-  }, [onOpenFile, onNotice, onTakeTab, onFocusTab, onCloseTabs, onSendTab, onSetRoots, onPopOutTab, onAddVaultAndTake, onHighlightTab, onTabAction, onOpenFromFiles, onTakeInbox, onOpenTarget, onSidebarStart])
+  }, [onOpenFile, onOpenLanding, onRecovery, onNotice, onTakeTab, onFocusTab, onCloseTabs, onSendTab, onSetRoots, onPopOutTab, onAddVaultAndTake, onHighlightTab, onTabAction, onOpenFromFiles, onTakeInbox, onOpenTarget, onSidebarStart])
 }

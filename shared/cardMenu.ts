@@ -41,6 +41,7 @@ export type CardMenuAction =
   | 'title-choice'
   | 'copy-id'
   | 'copy-link'
+  | 'copy-web-link'
   | 'share-friend'
   | 'reset'
 
@@ -102,6 +103,8 @@ export interface CardMenuPlace {
   /** Copy card ID: the ID, once the card has one. */
   copyId?: string | null
   copyLink?: boolean
+  /** Copy shareable HTTPS Docs link to this card (YAZ-6786 D5C Option 1). */
+  copyWebLink?: boolean
   /** Share with friend or group (YAZ-6200 D10): shown when FRIENDS_ENABLED is on. */
   shareFriend?: boolean
   /** Reset history (with marks that hold a review). */
@@ -153,6 +156,7 @@ export function cardMenu(place: CardMenuPlace): CardMenuItem[][] {
   const copy: CardMenuItem[] = []
   if (place.copyId != null) copy.push({ action: 'copy-id', label: 'Copy card ID', hint: place.copyId })
   if (place.copyId != null && place.copyLink === true) copy.push({ action: 'copy-link', label: 'Copy card link', hint: `[[${place.copyId}]]`, tour: 'card-copy-link' })
+  if (place.copyWebLink === true) copy.push({ action: 'copy-web-link', label: 'Copy web link' })
   if (place.shareFriend === true) copy.push({ action: 'share-friend', label: 'Share with friend or group…' })
 
   // LAST, alone (YAZ-5376): it asks by typing first.

@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { nativeImage, net, screen, type IpcMainInvokeEvent } from 'electron'
+import { nativeImage, net, screen, shell, type IpcMainInvokeEvent } from 'electron'
 import { CONTRACT } from '@shared/ipc'
 import { BETWEEN_VAULTS, CLIP_CHANGED, rootOfPath, type FileWriteRequest, type FileWriteResponse, type ImportResponse, type RenameFileResponse } from '@shared/types'
 import { dropLanded, rememberDragOut } from '../dragLanding'
@@ -61,7 +61,11 @@ const repairIcons = (p: Promise<void>): Promise<void> => p.catch((err: unknown) 
 const repairOrder = (p: Promise<void>): Promise<void> => p.catch((err: unknown) => console.warn(`[files-order] repair failed: ${String(err)}`))
 
 /** The fs half of `window.yaseenDocs` (`dialog:pick-folder` lives in `./dialog`). */
-export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor' | 'vaultNotice'>): void {
+export function registerFsIpc(
+  store: Store,
+  windows: Pick<WindowManager, 'idFor' | 'vaultNotice'>,
+  opts?: { handleAppLink?: (url: string) => void },
+): void {
   handle(CONTRACT.tree, tree)
   handle(CONTRACT.resync, async (raw: unknown) => resyncRoot(requireAbsPath(raw, 'root')))
   handle(CONTRACT.readFile, readFile)
@@ -149,8 +153,12 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
   handle(CONTRACT.shell.openVsCode, openInVsCode)
   // Open in default app (YAZ-1577): third of the read-only OS verbs — same envelope, same NOT_FOUND notice.
   handle(CONTRACT.shell.openDefault, openInDefaultApp)
-  // Standard Markdown links: main owns protocol/path validation and the Electron shell boundary.
-  handle(CONTRACT.shell.openLink, openLink)
+  // Standard Markdown links: main owns protocol/path validation, Docs link interception, and the Electron shell boundary.
+  handle(CONTRACT.shell.openLink, (req: unknown) =>
+    opts?.handleAppLink === undefined
+      ? openLink(req)
+      : openLink(req, { openExternal: (url) => shell.openExternal(url), openPath: (p) => shell.openPath(p), handleAppLink: opts.handleAppLink }),
+  )
   // In-app rename/move (Links E1 GRO-2194, E1b GRO-2241). The SAME handler repairs the
   // store — every stored path at or under the renamed entry follows (window roots/files/
   // tabs, recents, folder state) — and then pushes `file:renamed` to EVERY window so open

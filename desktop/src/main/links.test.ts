@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileLink, isAppLink, LINK_SCHEMES, parseFileLink, parseWorkspaceLink, workspaceLink } from '@shared/links'
+import { buildDocsLink, docsLinkToAppUrl, fileLink, isAppLink, LINK_SCHEMES, parseDocsLink, parseFileLink, parseOpenLink, parseWorkspaceLink, workspaceLink } from '@shared/links'
 
 // Deep links (E1, GRO-2171; format locked in D7): `yaseendocs://` + percent-encoded absolute
 // path, e.g. `yaseendocs:///Users/me/vault/My%20page.md`. Optional `?root=` override.
@@ -152,5 +152,41 @@ describe('workspaceLink & parseWorkspaceLink', () => {
     expect(parseWorkspaceLink('yaseendocs://workspace/a#top')).toBeNull()
     expect(parseWorkspaceLink('yaseendocs://workspace/%ZZ')).toBeNull()
     expect(parseWorkspaceLink('https://workspace/abc')).toBeNull()
+  })
+})
+
+describe('portable Docs links (YAZ-6786)', () => {
+  it('builds and round-trips repo+id, vault+path, vault-root, and drawing/line params with Markdown-safe () encoding', () => {
+    const repoId = { vault: { kind: 'repo' as const, repo: 'demandkit/ops' }, item: { kind: 'id' as const, id: 'YAZ-12' } }
+    const url1 = buildDocsLink(repoId)
+    expect(url1).toBe('https://docs.yaseenarshad.com/open#r=demandkit/ops&id=YAZ-12')
+    expect(parseDocsLink(url1)).toEqual(repoId)
+    expect(parseOpenLink(docsLinkToAppUrl(repoId))).toEqual(repoId)
+
+    const withParens = {
+      vault: { kind: 'vault' as const, vault: 'My Vault' },
+      item: { kind: 'path' as const, relPath: 'Strategy/Spec (v2).md', drawingIndex: 2, line: 44 },
+    }
+    const url2 = buildDocsLink(withParens)
+    expect(url2).toContain('%28v2%29')
+    expect(url2).not.toContain('(')
+    expect(url2).not.toContain(')')
+    expect(parseDocsLink(url2)).toEqual(withParens)
+    expect(parseOpenLink(docsLinkToAppUrl(withParens))).toEqual(withParens)
+
+    const vaultOnly = { vault: { kind: 'repo' as const, repo: 'demandkit/ops' }, item: { kind: 'vault-root' as const } }
+    expect(buildDocsLink(vaultOnly)).toBe('https://docs.yaseenarshad.com/open#r=demandkit/ops')
+    expect(parseDocsLink('https://docs.yaseenarshad.com/open#r=demandkit/ops')).toEqual(vaultOnly)
+  })
+
+  it('rejects untrusted hosts, traversal, absolute paths, and malformed encodings', () => {
+    expect(parseDocsLink('https://docs.yaseenarshad.com.evil.example/open#r=a/b&id=YAZ-1')).toBeNull()
+    expect(parseDocsLink('http://docs.yaseenarshad.com/open#r=a/b&id=YAZ-1')).toBeNull()
+    expect(parseDocsLink('https://docs.yaseenarshad.com/open#r=a/b&p=../secret.md')).toBeNull()
+    expect(parseDocsLink('https://docs.yaseenarshad.com/open#r=a/b&p=foo/../bar.md')).toBeNull()
+    expect(parseDocsLink('https://docs.yaseenarshad.com/open#r=a/b&p=%ZZ')).toBeNull()
+    expect(parseDocsLink('https://docs.yaseenarshad.com/open#id=YAZ-1')).toBeNull()
+    expect(parseOpenLink('yaseendocs://open?r=bad_repo&id=YAZ-1')).toBeNull()
+    expect(parseOpenLink('yaseendocs://open?r=a/b&drawing=-1&id=YAZ-1')).toBeNull()
   })
 })

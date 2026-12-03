@@ -32,6 +32,7 @@ export type HotkeyId =
   | 'settings'
   | 'toggleSidebar'
   | 'copyPath'
+  | 'copyLink'
   | 'tabOverview'
   | 'nextTab'
   | 'prevTab'
@@ -83,6 +84,7 @@ export const HOTKEY_COMMANDS: readonly HotkeyCommand[] = [
   // A menu key since YAZ-3564 D10 (it was the renderer's ⌘B, which a page kept for Bold): it fires in a page too.
   { id: 'toggleSidebar', label: 'Toggle sidebar', hint: 'In a page, a drawing, a diagram and code too', key: 'CmdOrCtrl+Shift+B' },
   { id: 'copyPath', label: 'Copy path', hint: 'The row of the new tab page that the keyboard is on, else the sidebar selection when one is standing, else the open file', key: 'CmdOrCtrl+Shift+C', rendererOwned: true },
+  { id: 'copyLink', label: 'Copy link', hint: 'Shareable Docs link to the sidebar selection when one is standing, else the open file', key: 'CmdOrCtrl+Alt+Shift+C', rendererOwned: true },
   { id: 'tabOverview', label: 'Tab overview', hint: 'The same key opens it and closes it', key: 'CmdOrCtrl+Shift+M' },
   { id: 'nextTab', label: 'Next tab', key: 'Control+Tab' },
   { id: 'prevTab', label: 'Previous tab', key: 'Control+Shift+Tab' },
