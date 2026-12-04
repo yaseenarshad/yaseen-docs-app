@@ -184,11 +184,15 @@ describe('a board src (2B)', () => {
     expect(view.state.selection.from).toBe(sel.to)
   })
 
-  it('A2: Escape on a selected PLAIN image is not the board`s', async () => {
+  it('A2 / YAZ-6772 W4: on a selected PLAIN image ⌘+ is not the board`s, and Escape deselects it with caret after the node', async () => {
     const { view } = await mount('![a](images/a.png)\n')
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 1)))
-    key(view, { key: 'Escape' })
-    expect(view.state.selection).toBeInstanceOf(NodeSelection)
+    const sel = view.state.selection as NodeSelection
+    expect(key(view, { key: '=', metaKey: true })).toBe(false)
+    expect(key(view, { key: 'Escape' })).toBe(true)
+    expect(view.state.selection).not.toBeInstanceOf(NodeSelection)
+    expect(view.state.selection.empty).toBe(true)
+    expect(view.state.selection.from).toBe(sel.to)
   })
 
   it('A11: a drawing in another vault has Edit in a popup, at its own root and path; a diagram has none', async () => {

@@ -29,6 +29,8 @@ export function cutAtLineEnd(body: string, maxChars?: number): string {
 
 interface ReadOnlyPageProps {
   path: string
+  /** Vault root for resolving local relative images (YAZ-6780 W6); absent keeps Crepe's stock `<img>`. */
+  root?: string | null
   wikilinks: WikilinkResolveSource
   /** The class of the host the render goes in: each surface lays it out its own way. */
   className: string
@@ -38,7 +40,7 @@ interface ReadOnlyPageProps {
   maxChars?: number
 }
 
-export function ReadOnlyPage({ path, wikilinks, className, unreadable, maxChars }: ReadOnlyPageProps) {
+export function ReadOnlyPage({ path, root, wikilinks, className, unreadable, maxChars }: ReadOnlyPageProps) {
   const unit = useUnit()
   const hostRef = useRef<HTMLDivElement>(null)
   const [content, setContent] = useState<Content>({ kind: 'loading' })
@@ -59,7 +61,7 @@ export function ReadOnlyPage({ path, wikilinks, className, unreadable, maxChars 
     }
   }, [path, maxChars])
 
-  useReadOnlyPage(hostRef, content.kind === 'body' ? content.body : null, wikilinks, content.kind === 'body' ? content.switches : undefined)
+  useReadOnlyPage(hostRef, content.kind === 'body' ? content.body : null, wikilinks, content.kind === 'body' ? content.switches : undefined, root ? { root, pagePath: path } : undefined)
 
   return (
     // YAZ-5904: the page's own `card-sides` folds its cards' Side 2 and after here too (`card.css`).

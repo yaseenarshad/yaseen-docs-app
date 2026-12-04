@@ -1025,6 +1025,16 @@ describe('renderCard (the page and the Inbox, D18)', () => {
     expect(img.getAttribute('alt')).toBe('pic')
     expect(img.getAttribute('width')).toBe('300')
   })
+
+  it('YAZ-6780 W5: on desktop, a failed card image swaps to an inert broken-image chip naming the raw src', () => {
+    const el = renderCard('![portrait](../assets/missing.jpg)', {}, { image: (src) => `app://vault/?root=%2Fv&ref=${encodeURIComponent(src)}&from=People` })
+    const img = el.querySelector('img')!
+    expect(img).not.toBeNull()
+    img.dispatchEvent(new Event('error'))
+    expect(el.querySelector('img')).toBeNull()
+    const chip = el.querySelector('.card__broken-img')
+    expect(chip?.textContent).toBe('Broken image: ../assets/missing.jpg')
+  })
 })
 
 /**

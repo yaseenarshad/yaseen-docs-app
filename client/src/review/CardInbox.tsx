@@ -112,6 +112,8 @@ import { answerLabel, answerRatings, type AddKind } from '@shared/cardSchedule'
 import { cardSides } from '@shared/cardText'
 import { reviewTitleOf, withCardTitle } from '@shared/cardLine'
 import { PageTitle } from '../editor/PageTitle'
+import { ImageModal } from '../editor/image/ImageModal'
+import type { GalleryImage } from '../editor/image/imageOptions'
 import { savedZoom, saveZoom, zoomByKey } from '../editor/DocumentZoom'
 import { ReviewViewButton } from './ReviewViewButton'
 import { ZOOM_EVENT } from '../editor/zoomRequest'
@@ -421,8 +423,12 @@ export function CardInbox({ shown = true, review, session, vaultOf, cardVarsOf, 
     setMoreAt({ x: box.left, y: box.bottom + 4 })
     setMore(moreWhich === which || cardKey === null ? null : { key: cardKey, which })
   }
-  const live = useRef({ steps, card, session, review, ratings, moreOpen, shown, friendsOpen, answerSeconds, cardFile, focusMode, onFocusMode, hotkeys })
-  live.current = { steps, card, session, review, ratings, moreOpen, shown, friendsOpen, answerSeconds, cardFile, focusMode, onFocusMode, hotkeys }
+  const [openImage, setOpenImage] = useState<{ images: GalleryImage[]; index: number } | null>(null)
+  useEffect(() => {
+    setOpenImage(null)
+  }, [cardKey])
+  const live = useRef({ steps, card, session, review, ratings, moreOpen, shown, friendsOpen, imageOpen: openImage !== null, answerSeconds, cardFile, focusMode, onFocusMode, hotkeys })
+  live.current = { steps, card, session, review, ratings, moreOpen, shown, friendsOpen, imageOpen: openImage !== null, answerSeconds, cardFile, focusMode, onFocusMode, hotkeys }
 
   // The last answer's line (YAZ-5025 round 2): its words fixed when the answer is given, shown once the session counts
   // it (`count`: the session's answers with it), and only while that answer is still the session's last (an undo clears it).
@@ -480,7 +486,7 @@ export function CardInbox({ shown = true, review, session, vaultOf, cardVarsOf, 
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!live.current.shown || live.current.friendsOpen || !isInboxKeyTarget(event, rootRef.current)) return
+      if (!live.current.shown || live.current.friendsOpen || live.current.imageOpen || !isInboxKeyTarget(event, rootRef.current)) return
       const key = cardInboxKey(event, live.current.review.settings.buttons, live.current.hotkeys)
       if (key === null) return
       const { card, session, review, ratings, moreOpen, focusMode, onFocusMode } = live.current
@@ -768,7 +774,7 @@ export function CardInbox({ shown = true, review, session, vaultOf, cardVarsOf, 
             ) : (
               text !== null &&
               card.page !== null && (
-                <InboxCardFace tour="inbox-card" text={text} path={card.path} vault={vaultOf(card.path)} steps={steps} doors={doors} onStep={advance} wikilinkHover={linkPreview === undefined ? undefined : linkHover} />
+                <InboxCardFace tour="inbox-card" text={text} path={card.path} vault={vaultOf(card.path)} steps={steps} doors={doors} onStep={advance} wikilinkHover={linkPreview === undefined ? undefined : linkHover} onOpenImage={setOpenImage} />
               )
             )}
         </InboxCardPanel>
@@ -870,6 +876,7 @@ export function CardInbox({ shown = true, review, session, vaultOf, cardVarsOf, 
           <InboxLinkPreview linkPreview={linkPreview} hotkeys={hotkeys} hoverRef={linkHoverRef} />
         </Suspense>
       )}
+      {openImage !== null && <ImageModal key={openImage.images[openImage.index].src} images={openImage.images} index={openImage.index} onClose={() => setOpenImage(null)} />}
       {shareCard !== null && (
         <Suspense fallback={null}>
           <ShareCardModal

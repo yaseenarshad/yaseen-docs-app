@@ -27,7 +27,15 @@ const previewFeatures = { ...features, [CrepeFeature.BlockEdit]: false, [CrepeFe
 const NO_SWITCHES: PageSwitches = {}
 
 /** Renders `body`, a page's Markdown below its frontmatter, read-only inside `host`; `null` renders nothing. `switches` are the page's own page switches. */
-export function useReadOnlyPage(host: RefObject<HTMLElement | null>, body: string | null, wikilinks?: WikilinkResolveSource, switches: PageSwitches = NO_SWITCHES): void {
+export function useReadOnlyPage(
+  host: RefObject<HTMLElement | null>,
+  body: string | null,
+  wikilinks?: WikilinkResolveSource,
+  switches: PageSwitches = NO_SWITCHES,
+  image?: { root: string; pagePath: string },
+): void {
+  const imageRoot = image?.root
+  const imagePagePath = image?.pagePath
   useEffect(() => {
     const parent = host.current
     if (body === null || parent === null) return
@@ -39,13 +47,19 @@ export function useReadOnlyPage(host: RefObject<HTMLElement | null>, body: strin
     if (switches.folding !== undefined) el.dataset.folding = switches.folding ? 'on' : 'off'
     if (switches['bullet-threading'] !== undefined) el.dataset.threading = switches['bullet-threading'] ? 'on' : 'off'
     parent.appendChild(el)
-    // No `image` options (YAZ-1656): the caller knows the page's path but not the vault root, and a
-    // vault-relative src has nothing to resolve against without it — images stay Crepe's stock `<img>`.
+    // When `image` (`root` + `pagePath`) is provided (YAZ-6780 W6), local relative images resolve via `app://vault/`.
     const foldingOn = switches.folding ?? storage.getSettings().foldingOnByDefault
-    const crepe = createCrepe({ root: el, defaultValue: body, features: previewFeatures, wikilinks, foldingOn: () => foldingOn })
+    const crepe = createCrepe({
+      root: el,
+      defaultValue: body,
+      features: previewFeatures,
+      wikilinks,
+      foldingOn: () => foldingOn,
+      ...(imageRoot !== undefined && imagePagePath !== undefined ? { image: { root: imageRoot, pagePath: imagePagePath } } : {}),
+    })
     const ready = crepe.create().then(() => crepe.setReadonly(true))
     return () => {
       void ready.then(() => crepe.destroy()).finally(() => el.remove())
     }
-  }, [host, body, wikilinks, switches])
+  }, [host, body, wikilinks, switches, imageRoot, imagePagePath])
 }

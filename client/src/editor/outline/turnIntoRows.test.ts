@@ -217,4 +217,23 @@ describe('the block menu\'s strip turns a list into a checklist, bullets, number
     pick(view, 'Put on a bullet')
     expect(getMarkdownForSave(crepe)).toMatch(/^\* ```\n {2}code\n {2}```\n$/)
   })
+
+  it('YAZ-6772: a standalone picture on its own line gets Add line above and Add line below in its 6-dot menu', async () => {
+    const { view, item } = await mount('* ![pic](a.png)\n')
+    let paraPos = -1
+    view.state.doc.descendants((node, pos) => {
+      if (paraPos < 0 && node.type.name === 'paragraph') paraPos = pos
+    })
+    view.posAtCoords = () => ({ pos: paraPos + 1, inside: paraPos })
+    rightClick(item)
+    expect(menu(view)).toContain('Add line above')
+    expect(menu(view)).toContain('Add line below')
+  })
+
+  it('YAZ-6772 W8: a 2nd+ code block inside a bullet gets Add line above / below without Turn into', async () => {
+    const { view, item } = await mount('* intro\n\n  ```\n  code\n  ```\n')
+    aimAt(view, 'code')
+    rightClick(item)
+    expect(menu(view)).toEqual(['Add line above', 'Add line below'])
+  })
 })

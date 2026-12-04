@@ -1144,3 +1144,14 @@
   border-width: 0;
   line-height: inherit;
 }
+/* Broken image inside a desktop card (YAZ-6780 W5): matches `.image-view__broken` in page editors. */
+.card .card__broken-img {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 0.85em;
+  line-height: normal;
+  padding: 0.05em 0.4em;
+  word-break: break-all;
+}

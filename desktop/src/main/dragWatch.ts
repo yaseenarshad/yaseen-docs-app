@@ -59,16 +59,22 @@ const HARD_STOP_MS = 65_000
 
 /**
  * Calls `done` once, when the mouse button is up after a drag out (YAZ-3294 D24), with whether the
- * release was over Finder or the desktop (YAZ-5840 D1). Returns at once; never throws.
+ * release was over Finder or the desktop (YAZ-5840 D1). Always calls `onEnd` once when the watch
+ * settles — including when skipped off macOS/in test modes or when `osascript` fails — so main-side
+ * drag guards never stay locked. Returns at once; never throws.
  */
-export function whenMouseUp(done: (overFinder: boolean) => void): void {
-  if (process.platform !== 'darwin') return
-  if (process.env.YASEEN_DOCS_E2E_HIDDEN === '1' || process.env.YASEEN_DOCS_FAKE_CLIPBOARD === '1') return
+export function whenMouseUp(done: (overFinder: boolean) => void, onEnd?: () => void): void {
+  if (process.platform !== 'darwin' || process.env.YASEEN_DOCS_E2E_HIDDEN === '1' || process.env.YASEEN_DOCS_FAKE_CLIPBOARD === '1') {
+    onEnd?.()
+    return
+  }
   try {
     execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MOUSE_UP_SCRIPT], { timeout: HARD_STOP_MS }, (err, stdout) => {
+      onEnd?.()
       if (err === null) done(String(stdout).trim() === FINDER_ID)
     })
   } catch {
-    // A helper that cannot start calls nothing: the pointer's return ends the drag (S82).
+    // A helper that cannot start calls `done` nothing: the pointer's return ends the drag (S82).
+    onEnd?.()
   }
 }

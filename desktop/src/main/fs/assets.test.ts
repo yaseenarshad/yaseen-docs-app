@@ -355,4 +355,13 @@ describe('writeAsset image bytes', () => {
   it('leaves no .tmp- debris behind', async () => {
     expect((await readdir(path.join(vault, 'assets'))).filter((n) => n.includes('.tmp-'))).toEqual([])
   })
+
+  it('YAZ-6780: handles trailing-slash vault roots and filesystem root / without double-slash bugs', async () => {
+    const withSlash = `${vault}${path.sep}`
+    expect(await resolveAsset(withSlash, '../assets/pasted.png', 'Guides')).toBe(path.join(vault, 'assets', 'pasted.png'))
+    expect(await resolveAsset(withSlash, '../../outside.png', 'Guides')).toBeNull()
+    // Root '/' has no trailing-slash duplication: an in-tree file under '/' resolves cleanly.
+    const relFromFsRoot = path.join(vault, 'assets', 'pasted.png').replace(/^\/+/, '')
+    expect(await resolveAsset('/', relFromFsRoot, '')).toBe(path.join(vault, 'assets', 'pasted.png'))
+  })
 })

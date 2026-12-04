@@ -40,6 +40,7 @@ import { SMALL_HEIGHT, SMALL_WIDTH, smallPng } from './imageFixtures'
 test.describe.configure({ mode: 'serial' })
 
 const PAGE = path.join('Guides', 'Cases.md')
+const CARD_PAGE = path.join('Guides', 'ParentCard.md')
 const PAGE_BODY = 'cases-page-body'
 
 /** In-vault image files, vault-relative. Each is a real 240×160 PNG (`imageFixtures.ts`). */
@@ -62,6 +63,7 @@ const OUTSIDE_IMAGE = 'outside.png'
 const PAGE_TEXT = [
   PAGE_BODY,
   '![a](images/a.png)',
+  '![parent](../assets/images/b.png)',
   '![b](assets/images/b.png)',
   '![deep](deep.png)',
   '![space](images/has%20space.png)',
@@ -73,8 +75,22 @@ const PAGE_TEXT = [
   '![sized|300](images/a.png)',
 ].join('\n\n') + '\n'
 
-/** The refs that must LOAD, by the alt each one carries; five `<img>`s with real pixels. */
-const GOOD_ALTS = ['a', 'b', 'deep', 'space', 'sized'] as const
+const CARD_TEXT = [
+  '---',
+  'kind: card',
+  '---',
+  '',
+  '```card',
+  '![card parent](../assets/images/b.png)',
+  '',
+  '![card missing](../assets/images/missing.png)',
+  '```',
+  '<!-- card: IMG-1, title "Parent Card" -->',
+  '',
+].join('\n')
+
+/** The refs that must LOAD, by the alt each one carries; six `<img>`s with real pixels. */
+const GOOD_ALTS = ['a', 'parent', 'b', 'deep', 'space', 'sized'] as const
 /** The refs that must BREAK, by the src the chip has to name back verbatim. */
 const BROKEN_SRCS = ['images/nope.png', '../../outside.png', 'blob:app://yaseen/dead'] as const
 
@@ -108,8 +124,12 @@ test.beforeAll(async () => {
   await mkdir(path.join(vault, 'Guides', 'images'), { recursive: true })
   await mkdir(path.join(vault, 'assets', 'images'), { recursive: true })
   await mkdir(path.join(vault, 'Archive', 'x', 'y'), { recursive: true })
+  await mkdir(path.join(vault, '.yaseendocs'), { recursive: true })
   await Promise.all([
     writeFile(path.join(vault, PAGE), PAGE_TEXT),
+    writeFile(path.join(vault, CARD_PAGE), CARD_TEXT),
+    writeFile(path.join(vault, '.yaseendocs', 'ids.json'), JSON.stringify({ enabled: true, letters: 'IMG' })),
+    writeFile(path.join(vault, '.yaseendocs', 'settings.json'), JSON.stringify({ review: { enabled: true } })),
     ...VAULT_IMAGES.map((rel, i) => writeFile(path.join(vault, rel), smallPng(i * 7))),
     // OUTSIDE the vault copy, deliberately: the escape must be refused because it is an escape,
     // not because the file happens to be missing. `<vault>/Guides/../../outside.png` is exactly here.
@@ -128,10 +148,10 @@ test('step 1 — every reference shape resolves the way Obsidian would, or break
   win = await appWindow(app, 'w1')
   await expect(editorOf(win)).toContainText(PAGE_BODY)
 
-  // Eight image NODES: the five that load and the three that cannot. The fenced line and the
+  // Nine image NODES: the six that load (including parent-relative `../`, YAZ-6780) and the three that cannot. The fenced line and the
   // wiki embed are not among them — see below.
-  await expect(imageViews(win)).toHaveCount(8)
-  await expect(readyViews(win)).toHaveCount(5)
+  await expect(imageViews(win)).toHaveCount(9)
+  await expect(readyViews(win)).toHaveCount(6)
   await expect(brokenChips(win)).toHaveCount(3)
 
   // --- the good refs: main resolved each one, and Chromium decoded real pixels ---
@@ -248,7 +268,29 @@ test('step 3 — Copy Image puts real pixels on the system clipboard', async () 
   // from here would be a flaky test of Electron rather than of this feature. What this spec owes
   // the menu is the other half — that an image is really rendered under the cursor for it to act
   // on, and that its action's effect (the clipboard above) is real.
-  await expect(readyViews(win)).toHaveCount(5)
+  await expect(readyViews(win)).toHaveCount(6)
+})
 
+test('step 4 — desktop Card Review resolves parent-relative ../ images, shows broken chip for missing, and opens lightbox on double-click (YAZ-6780 / TREV-23)', async () => {
+  const inbox = win.locator('.sidebar__inbox')
+  await expect(inbox).toBeVisible()
+  await inbox.click()
+
+  const cardImg = win.locator('.card-inbox img[alt="card parent"]')
+  await expect(cardImg).toBeVisible()
+  await expect.poll(() => naturalWidthOf(cardImg), { timeout: 10_000 }).toBe(SMALL_WIDTH)
+
+  const broken = win.locator('.card-inbox .card__broken-img')
+  await expect(broken).toHaveCount(1)
+  await expect(broken).toHaveText('Broken image: ../assets/images/missing.png')
+
+  // Double-clicking a card image opens the shared ImageModal lightbox; Escape closes only the lightbox.
+  await cardImg.dblclick()
+  await expect(win.locator('.image-modal')).toBeVisible()
+  await win.keyboard.press('Escape')
+  await expect(win.locator('.image-modal')).toHaveCount(0)
+  await expect(win.locator('.card-inbox')).toBeVisible()
+
+  await shoot(win, 'imageRender-06-card-review-parent-relative')
   await quitApp(app)
 })

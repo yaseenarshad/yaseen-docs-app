@@ -3,7 +3,7 @@ import { RIGHT_PANEL_MAX_W, RIGHT_PANEL_MIN_W } from '@shared/types'
 import { ContextMenuSurface } from '../components/ContextMenuSurface'
 import { holdColResize } from '../lib/colResize'
 import { pageLabel, useFolderPaths, type PathTitles } from '../lib/pageLabel'
-import { NameEnding } from '../sidebar/FileIcon'
+import { FileIcon, NameEnding } from '../sidebar/FileIcon'
 import { foreignDrag, readPageDrag, writePageDrag, type PageDrag } from '../workspace/pageDrag'
 import './right-panel.css'
 import { useUnit } from '../vault/unitWord'
@@ -244,10 +244,11 @@ export function RightPanel({ roots, titles, windowId, items, expanded, width, ov
                 onClick={() => onToggle(path)}
               >
                 <Chevron d={isExpanded ? 'm4 6 4 4 4-4' : 'm6 4 4 4-4 4'} />
-                {/* A right-panel row has no icon, so a board always names its kind (YAZ-3536 D4, S29). */}
+                {/* File/folder icon matches the sidebar tree; open folder tracks `isExpanded` (YAZ-6779 W3). */}
                 <span className="right-panel__label">
+                  <FileIcon path={path} folder={isFolder(path)} open={isExpanded} />
                   {label}
-                  {!isFolder(path) && <NameEnding path={path} always />}
+                  {!isFolder(path) && <NameEnding path={path} />}
                 </span>
               </button>
               <button type="button" className="right-panel__close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => close(path, index)}>

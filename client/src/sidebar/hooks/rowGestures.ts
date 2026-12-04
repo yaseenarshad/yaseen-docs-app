@@ -194,6 +194,8 @@ export function useTreeDrag(
   onReordered?: (name: string, undo: () => void, redo: () => void, vault?: string) => void,
   /** The vault's read-only file-action door (YAZ-5989): Files manual reorder writes `.yaseendocs/files-order.json` in the vault. */
   allowFileAction?: (root: string) => Promise<boolean>,
+  /** Non-row ⌘-drop targets for Files Manual mode (YAZ-6782): single-vault header and blank sidebar body (respecting `filesOnly`). */
+  blankTargets?: { headerDir: string | null; blankDir: string | null; blankLight: () => HTMLElement | null },
 ) {
   // Drag-to-move (E1b; folders and the selection since YAZ-3251): the dragged paths and the lit
   // target live in REFS (D2), so a hover renders nothing — the lit row wears its class by DOM.
@@ -212,8 +214,8 @@ export function useTreeDrag(
   // `vertical`: a reorder, which lifts only on a move that is mostly up or down (YAZ-5916 Q2); a move lifts any way.
   const armed = useRef<{ fire: () => void; vertical: boolean } | null>(null)
   // What the callbacks read at the moment of the gesture, so the `move` they make keeps ONE identity.
-  const live = useRef({ onRenameFile, onMoveEntries, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finder, saveOrder, focusDrop, saveFolderOrder, onReordered, allowFileAction })
-  live.current = { onRenameFile, onMoveEntries, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finder, saveOrder, focusDrop, saveFolderOrder, onReordered, allowFileAction }
+  const live = useRef({ onRenameFile, onMoveEntries, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finder, saveOrder, focusDrop, saveFolderOrder, onReordered, allowFileAction, blankTargets })
+  live.current = { onRenameFile, onMoveEntries, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finder, saveOrder, focusDrop, saveFolderOrder, onReordered, allowFileAction, blankTargets }
   // Drag-to-reorder (YAZ-2631 D3), ONE for the tab that is shown. Since YAZ-3467 D2 it is mouse events, not the
   // page's HTML5 drag: the dragged top row, the hovered row and edge, and the pill live in refs. The hovered row
   // and edge are state too, ONLY to draw the line: they change when the row or the edge does, not at each move.
@@ -278,6 +280,7 @@ export function useTreeDrag(
      * (copies). The paths stay in the ref, so a drop back in this window is told apart by them (`dropFiles`).
      */
     const lift = (path: string, top?: string) => {
+      if (dragging.current.length > 0) return
       const { selection: picked, orderedSelectedPaths: ordered, vaultRows: vaults, finder: out, onNotice: say } = live.current
       const paths = dragSet(path, picked.paths, ordered, (p) => vaults.has(p))
       dragging.current = paths
@@ -381,20 +384,35 @@ export function useTreeDrag(
       if (at < 0 || i < 0) return null
       return { ...level, from: i, slot: edgeOf(y, row) === 'before' ? at : at + 1 }
     }
-    /** The folder a ⌘ drop lands in (D2): the folder row under the pointer, or a page row's folder; null for none that takes it. */
+    /** The folder a ⌘ drop lands in (D2): the folder row under the pointer, a page row's folder, the single-vault header, or blank sidebar space (YAZ-6782); null for none that takes it. */
     let into: { dir: string; el: HTMLElement } | null = null
     const intoAt = (target: EventTarget | null, from: string): { dir: string; el: HTMLElement } | null => {
-      const row = target instanceof Element ? target.closest<HTMLElement>('.tree__row[data-path]') : null
-      const path = row?.dataset.path
-      if (row === null || path === undefined || row.dataset.shortcut !== undefined) return null
-      let dir = path
-      let el: HTMLElement | null = row
-      if (!row.classList.contains('tree__row--dir')) {
-        dir = path.slice(0, path.lastIndexOf('/'))
-        el = row.closest('ul.tree')?.parentElement?.querySelector<HTMLElement>(':scope > .tree__row--dir') ?? row.closest('.sidebar')?.querySelector<HTMLElement>('.sidebar__header') ?? null
+      if (!(target instanceof Element)) return null
+      let dir: string | null = null
+      let el: HTMLElement | null = null
+      const row = target.closest<HTMLElement>('.tree__row[data-path]')
+      if (row !== null) {
+        const path = row.dataset.path
+        if (path === undefined || row.dataset.shortcut !== undefined) return null
+        dir = path
+        el = row
+        if (!row.classList.contains('tree__row--dir')) {
+          dir = path.slice(0, path.lastIndexOf('/'))
+          el = row.closest('ul.tree')?.parentElement?.querySelector<HTMLElement>(':scope > .tree__row--dir') ?? row.closest('.sidebar')?.querySelector<HTMLElement>('.sidebar__header') ?? null
+        }
+      } else {
+        const blank = live.current.blankTargets
+        const header = target.closest<HTMLElement>('.sidebar__header')
+        if (header !== null && blank?.headerDir != null) {
+          dir = blank.headerDir
+          el = header
+        } else if (target.closest('.sidebar__body') !== null && blank?.blankDir != null) {
+          dir = blank.blankDir
+          el = blank.blankLight()
+        }
       }
       // Never into itself or a folder inside it (S6), never where it stands already (S7), never into another vault (R11).
-      if (el === null || dir === from || dir.startsWith(`${from}/`) || dir === from.slice(0, from.lastIndexOf('/'))) return null
+      if (dir === null || el === null || dir === from || dir.startsWith(`${from}/`) || dir === from.slice(0, from.lastIndexOf('/'))) return null
       const { rootOf: vaultOf } = live.current
       return vaultOf(dir) === vaultOf(from) ? { dir, el } : null
     }
@@ -433,7 +451,7 @@ export function useTreeDrag(
         const next = meta ? intoAt(target, from) : null
         lightInto(next)
         lift?.move(x, y, meta)
-        hint.show(x, y, meta ? (next === null ? 'Point at a folder' : intoHint(next.el.querySelector('.tree__label')?.textContent ?? '')) : HOLD_HINT)
+        hint.show(x, y, meta ? (next === null ? 'Point at a folder' : intoHint(next.el.querySelector('.tree__label, .sidebar__root-name')?.textContent ?? '')) : HOLD_HINT)
         return
       }
       // A list (R5): over its own list the gap is the marker; anywhere else the old line, the focus folder's light and the pill.
@@ -648,6 +666,7 @@ export function useTreeDrag(
       if (e.key === 'Meta' && reorderFrom.current !== null) reorderGesture.meta(false)
     }
     const blurred = () => {
+      armed.current = null
       if (reorderFrom.current !== null) reorderGesture.end()
     }
     window.addEventListener('drop', marked, true)

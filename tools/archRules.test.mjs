@@ -128,12 +128,16 @@ const TEST_ONLY_IMPORT_RE = /(?:TestKit|Fixture|\.test|\.testing)(?:\.[jt]sx?)?$
  * Shrink-only allowlist of main-process files that call `fs.*Sync`.
  * NOTE: `desktop/src/main/vaultIndex/reconcile.ts` intentionally uses `statSync` per GRO-2229 benchmark
  * (async `stat` regresses warm 10k-page vault open from ~27 ms to ~660 ms due to libuv threadpool contention).
+ * NOTE: `desktop/src/main/ipc/fs.ts` intentionally uses `statSync` in `fs:drag-out` per YAZ-6782 D1 so
+ * `webContents.startDrag()` runs on the same tick as IPC arrival instead of awaiting async I/O while the
+ * mouse button may release.
  */
 const ALLOWED_MAIN_SYNC_FS_FILES = new Set([
   'desktop/src/main/fs/treeWatcher.ts',
   'desktop/src/main/git/resolve.ts',
   'desktop/src/main/index.ts',
   'desktop/src/main/ipc/cardFormats.ts',
+  'desktop/src/main/ipc/fs.ts',
   'desktop/src/main/ipc/window.ts',
   'desktop/src/main/library/copyLibrary.ts',
   'desktop/src/main/lsp/download.ts',

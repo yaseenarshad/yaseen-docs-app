@@ -193,8 +193,12 @@ describe('file and folder icons CSS contract (YAZ-3440 D4, D5)', () => {
     }
     for (const files of ['quiet', 'color', 'grey'] as const) expect(shown(files), files).toBe('none')
     expect(shown('off')).toBe('inline')
-    // A row that never has an icon (a Sessions row) shows it whatever the setting.
-    for (const files of ['quiet', 'off'] as const) expect(shown(files, 'name-ending name-ending--always'), files).toBe('inline')
+  })
+
+  it('YAZ-6779: Line open-folder rule matches `.file-icon--dir[data-kind="folder"][data-open]`', () => {
+    const openRule = rules.find((rule) => rule.selectors.some((s) => s.includes(".file-icon--dir[data-kind='folder'][data-open]")))
+    expect(openRule).toBeDefined()
+    expect(openRule?.body).toContain('--kind-icon:')
   })
 
   it('Folder icons Off (D5) hides the folders alone, a custom one too; the files keep theirs', () => {

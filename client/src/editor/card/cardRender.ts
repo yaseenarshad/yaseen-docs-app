@@ -436,6 +436,21 @@ function applyLook(root: ParentNode, look: CardLook | undefined): void {
     const { text, width } = parseAlt(img.getAttribute('alt') ?? '')
     img.setAttribute('alt', text)
     if (width !== null) img.setAttribute('width', String(width))
+    // Desktop broken-image fallback (YAZ-6780 W5): swap a failed card `<img>` to an inert chip naming the raw src,
+    // matching `.image-view__broken` and removing `Copy image` / `Reveal in Finder` on a dead image.
+    if (!cardSafety.local) {
+      const rawSrc = src ?? img.getAttribute('src') ?? ''
+      img.addEventListener(
+        'error',
+        () => {
+          const chip = document.createElement('span')
+          chip.className = 'card__broken-img'
+          chip.textContent = rawSrc === '' ? 'Broken image' : `Broken image: ${rawSrc}`
+          img.replaceWith(chip)
+        },
+        { once: true },
+      )
+    }
   }
 }
 

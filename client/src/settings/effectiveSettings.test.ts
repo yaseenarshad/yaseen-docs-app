@@ -116,6 +116,17 @@ describe('effectiveSettings (YAZ-6546, YAZ-6555)', () => {
       '--thread-color': 'initial',
       '--code-block-width': 'initial',
     })
+
+    // YAZ-6772: per-vault `left` overrides reset Global's `center` for both imagePosition and drawingPosition.
+    const resetPositions = pageOverrideVars(
+      { ...DEFAULT_SETTINGS, imagePosition: 'left', drawingPosition: 'left' },
+      { imagePosition: 'left', drawingPosition: 'left' },
+    )
+    expect(resetPositions).toMatchObject({
+      '--image-text-align': 'left',
+      '--drawing-align-start': '0',
+      '--drawing-align-end': 'auto',
+    })
   })
 
   it('runtime helpers track per-vault newPageDrawing and window searchIncludeInline', () => {

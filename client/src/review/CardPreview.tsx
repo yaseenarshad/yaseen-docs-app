@@ -18,7 +18,9 @@
  *
  * Opened from anywhere by `CARD_PREVIEW` (`editor/card/cardOpen.ts`); App draws it.
  */
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { ImageModal } from '../editor/image/ImageModal'
+import type { GalleryImage } from '../editor/image/imageOptions'
 import type { ReviewSettings } from '@shared/reviews'
 import type { CardPreviewRequest } from '../editor/card/cardOpen'
 import { toggleCardAudio } from '../editor/card/cardMedia'
@@ -64,8 +66,12 @@ export function CardPreview({ card, vault, settings, doors, onNotice, onClose, l
   // YAZ-5696: the Inbox's timing (the card's own choice, else the vault's; Review off: at once).
   const band = bandTitle(headTitle, card.titleAt, settings?.titleAt ?? 'always', steps)
   useStepScroll(steps, true, rootRef)
-  const live = useRef({ steps, onClose, leaveOn, onLeave })
-  live.current = { steps, onClose, leaveOn, onLeave }
+  const [openImage, setOpenImage] = useState<{ images: GalleryImage[]; index: number } | null>(null)
+  useEffect(() => {
+    setOpenImage(null)
+  }, [cardKey])
+  const live = useRef({ steps, onClose, leaveOn, onLeave, imageOpen: openImage !== null })
+  live.current = { steps, onClose, leaveOn, onLeave, imageOpen: openImage !== null }
   /** Left by a click elsewhere: that click owns the keyboard, so it is not pulled back. */
   const left = useRef(false)
 
@@ -91,7 +97,7 @@ export function CardPreview({ card, vault, settings, doors, onNotice, onClose, l
   // Its keys, ahead of everything under it (the page, Explore, the Inbox): it is a dialog over them.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || live.current.imageOpen) return
       const { steps, onClose } = live.current
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -167,12 +173,13 @@ export function CardPreview({ card, vault, settings, doors, onNotice, onClose, l
               )
             }
           >
-            {text !== null && <InboxCardFace text={text} path={card.path} vault={vault} steps={steps} doors={doors} onStep={step} />}
+            {text !== null && <InboxCardFace text={text} path={card.path} vault={vault} steps={steps} doors={doors} onStep={step} onOpenImage={setOpenImage} />}
           </InboxCardPanel>
           {/* The Reviews strip from the last side (YAZ-5105), as in the Inbox; no delete in a preview. */}
           {settings !== undefined && steps.onLastSide && <CardStrip key={cardKey} reviews={card.reviews} settings={settings} properties={{ values: card.properties ?? {} }} />}
         </div>
       </div>
+      {openImage !== null && <ImageModal key={openImage.images[openImage.index].src} images={openImage.images} index={openImage.index} onClose={() => setOpenImage(null)} />}
     </div>
   )
 }

@@ -246,6 +246,33 @@ describe('fs:drag-out (YAZ-3254 D4)', () => {
     expect((globalThis as { e2eDragOuts?: string[][] }).e2eDragOuts?.at(-1)).toEqual(paths)
   })
 
+  it('ignores an overlapping dragOut from the same sender until whenMouseUp or droppedHere clears the active drag (YAZ-6782)', async () => {
+    await layout()
+    vi.mocked(whenMouseUp).mockClear()
+    const sender = { id: 77, isDestroyed: () => false, send: vi.fn(), startDrag: vi.fn(), once: vi.fn(), removeListener: vi.fn() }
+    const paths = [path.join(vault, 'Plans', 'Taken.md')]
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(1)
+    expect(whenMouseUp).toHaveBeenCalledTimes(1)
+    // Re-entrant call while first drag is still active: ignored, no second OS drag.
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(1)
+    expect(whenMouseUp).toHaveBeenCalledTimes(1)
+    // Mouse release clears the guard so a subsequent drag starts cleanly.
+    vi.mocked(whenMouseUp).mock.calls[0][0](false)
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(2)
+    // A matching droppedHere also clears the guard.
+    expect(await registered(CONTRACT.file.droppedHere)({ sender }, { paths })).toEqual({ ok: true, value: undefined })
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(3)
+    // Clean up active drag via onEnd (e.g. non-macOS or osascript failure) and verify a subsequent drag is not blocked.
+    vi.mocked(whenMouseUp).mock.calls.at(-1)![1]?.()
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(4)
+    vi.mocked(whenMouseUp).mock.calls.at(-1)![0](false)
+  })
+
   it('refuses a path that does not exist, and starts no drag (audit 18)', async () => {
     await layout()
     const startDrag = vi.fn()

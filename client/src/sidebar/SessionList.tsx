@@ -4,11 +4,11 @@ import { createPortal } from 'react-dom'
 import { MAX_VAULT_NAME, cleanVaultName, rootOfPath, type Session } from '@shared/types'
 import { api } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
-import { pageLabel, type PathTitles } from '../lib/pageLabel'
+import { isFolderPath, pageLabel, type PathTitles } from '../lib/pageLabel'
 import { storage } from '../lib/storage'
 import { TextField } from '../views/view/TextField'
 import { ContextMenu } from './ContextMenu'
-import { NameEnding } from './FileIcon'
+import { FileIcon, NameEnding } from './FileIcon'
 import { PencilIcon } from '../views/view/icons'
 import type { MenuSection } from './menuSections'
 
@@ -215,10 +215,11 @@ const SessionRow = memo(function SessionRow({ session, open, renaming, titles, o
               // A session may hold two copies of one page: the place in the list is the key.
               <li key={i}>
                 <button type="button" className="tree__row" style={{ paddingLeft: 36 }} title={tab.path} onClick={() => onOpenFile(tab.path)} onContextMenu={(e) => onMenu(e, id, i)}>
-                  {/* A Sessions row has no icon, so a board always names its kind (YAZ-3536 D4); a display name is the user's own words. */}
+                  {/* File/folder icon matches the sidebar tree; board extension shows only when File icons are Off (YAZ-6779 W3). */}
                   <span className="tree__label">
+                    <FileIcon path={tab.path} folder={isFolderPath(vault, tab.path)} />
                     {tab.name ?? pageLabel(tab.path, false, titles)}
-                    {tab.name === undefined && <NameEnding path={tab.path} always />}
+                    {tab.name === undefined && <NameEnding path={tab.path} />}
                   </span>
                   {vault !== null && <span className="tree__vault">{storage.vaultName(vault)}</span>}
                 </button>

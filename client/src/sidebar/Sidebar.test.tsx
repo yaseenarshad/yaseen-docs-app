@@ -13834,6 +13834,162 @@ describe('Files under Manual (YAZ-5916)', () => {
     expect(el.querySelector('.tree__row--drop')).toBeNull()
   })
 
+  it('YAZ-6782: ⌘ held over the vault header or blank sidebar space moves a nested file back to vault root with vault name in hint', async () => {
+    const v = `/v-manual-${++vaults}`
+    const nested: TreeNode[] = [
+      {
+        type: 'dir',
+        name: 'Projects',
+        path: `${v}/Projects`,
+        children: [{ type: 'file', name: 'deep.md', path: `${v}/Projects/deep.md`, kind: 'markdown', size: 1, mtime: 1 }],
+      },
+      { type: 'file', name: 'root.md', path: `${v}/root.md`, kind: 'markdown', size: 1, mtime: 1 },
+    ]
+    const { el, props } = await mount({ root: v, lens: 'files', settings: MANUAL, onReordered: vi.fn() }, async (b) => {
+      b.tree.mockResolvedValue({ root: v, tree: nested, generatedAt: 1 } as never)
+      b.filesOrder.get.mockResolvedValue({ sort: { by: 'manual', reverse: false }, folders: {} })
+      b.window.identity.mockResolvedValue({ id: 'w1', root: v, roots: [v], file: null, tabs: [], rightPanel: defaultRightPanelIdentity(), sidebarCollapsed: false, sidebarLens: 'files' })
+      await storage.init()
+    })
+    await act(async () => undefined)
+    // Expand Projects so deep.md is visible.
+    act(() => {
+      rowByPath(el, `${v}/Projects`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => undefined)
+    const deep = rowByPath(el, `${v}/Projects/deep.md`)
+    expect(deep).not.toBeNull()
+
+    // 1. ⌘-drag onto `.sidebar__header` lights header, shows vault name in hint, and moves to root.
+    const header = el.querySelector<HTMLElement>('.sidebar__header')!
+    lift(deep)
+    mouse(header, 'mousemove', { clientY: 1, buttons: 1, metaKey: true })
+    expect(header.classList.contains('sidebar__header--drop')).toBe(true)
+    expect(document.querySelector('.tree__lift-hint')?.textContent).toBe(`Move into “${v.slice(1)}”`)
+    mouse(header, 'mouseup', { clientY: 1, metaKey: true })
+    expect(props.onRenameFile).toHaveBeenCalledWith(`${v}/Projects/deep.md`, `${v}/deep.md`, 'file')
+    expect(header.classList.contains('sidebar__header--drop')).toBe(false)
+
+    // 2. ⌘-drag onto `.sidebar__body` blank space also lights header and moves to root.
+    vi.mocked(props.onRenameFile!).mockClear()
+    const body = el.querySelector<HTMLElement>('.sidebar__body')!
+    lift(deep)
+    mouse(body, 'mousemove', { clientY: 1, buttons: 1, metaKey: true })
+    expect(header.classList.contains('sidebar__header--drop')).toBe(true)
+    expect(document.querySelector('.tree__lift-hint')?.textContent).toBe(`Move into “${v.slice(1)}”`)
+    mouse(body, 'mouseup', { clientY: 1, metaKey: true })
+    expect(props.onRenameFile).toHaveBeenCalledWith(`${v}/Projects/deep.md`, `${v}/deep.md`, 'file')
+  })
+
+  it('YAZ-6782: ⌘-drag onto blank sidebar space respects filesOnly target and refuses blank-space root drops when multiple vaults are open', async () => {
+    const v = `/v-manual-${++vaults}`
+    const nested: TreeNode[] = [
+      {
+        type: 'dir',
+        name: 'Projects',
+        path: `${v}/Projects`,
+        children: [
+          {
+            type: 'dir',
+            name: 'Sub',
+            path: `${v}/Projects/Sub`,
+            children: [{ type: 'file', name: 'leaf.md', path: `${v}/Projects/Sub/leaf.md`, kind: 'markdown', size: 1, mtime: 1 }],
+          },
+        ],
+      },
+    ]
+    const only = await mount({ root: v, lens: 'files', settings: MANUAL, filesOnly: `${v}/Projects`, onFilesOnly: vi.fn() }, async (b) => {
+      b.tree.mockResolvedValue({ root: v, tree: nested, generatedAt: 1 } as never)
+      b.filesOrder.get.mockResolvedValue({ sort: { by: 'manual', reverse: false }, folders: {} })
+      b.window.identity.mockResolvedValue({ id: 'w1', root: v, roots: [v], file: null, tabs: [], rightPanel: defaultRightPanelIdentity(), sidebarCollapsed: false, sidebarLens: 'files' })
+      await storage.init()
+    })
+    await act(async () => undefined)
+    act(() => {
+      rowByPath(only.el, `${v}/Projects/Sub`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => undefined)
+    const leaf = rowByPath(only.el, `${v}/Projects/Sub/leaf.md`)
+    expect(leaf).not.toBeNull()
+    const onlyBody = only.el.querySelector<HTMLElement>('.sidebar__body')!
+    lift(leaf)
+    mouse(onlyBody, 'mousemove', { clientY: 1, buttons: 1, metaKey: true })
+    mouse(onlyBody, 'mouseup', { clientY: 1, metaKey: true })
+    expect(only.props.onRenameFile).toHaveBeenCalledWith(`${v}/Projects/Sub/leaf.md`, `${v}/Projects/leaf.md`, 'file')
+
+    // Multi-vault window: blank `.sidebar__body` drop is ambiguous so nothing moves.
+    const v1 = `/v-manual-multi-a-${++vaults}`
+    const v2 = `/v-manual-multi-b-${++vaults}`
+    const multi = await mount(
+      {
+        root: v1,
+        vaults: [
+          { root: v1, name: 'Alpha', watch: { subscribe: () => () => undefined }, index: createWikilinkResolveSource(), review: false, dueCount: 0, reviewing: false },
+          { root: v2, name: 'Beta', watch: { subscribe: () => () => undefined }, index: createWikilinkResolveSource(), review: false, dueCount: 0, reviewing: false },
+        ],
+        lens: 'files',
+        settings: MANUAL,
+      },
+      async (b) => {
+        b.tree.mockImplementation(async (r: string) => ({
+          root: r,
+          tree: [
+            {
+              type: 'dir',
+              name: 'Projects',
+              path: `${r}/Projects`,
+              children: [{ type: 'file', name: 'deep.md', path: `${r}/Projects/deep.md`, kind: 'markdown', size: 1, mtime: 1 }],
+            },
+          ],
+          generatedAt: 1,
+        }) as never)
+        b.filesOrder.get.mockResolvedValue({ sort: { by: 'manual', reverse: false }, folders: {} })
+        b.window.identity.mockResolvedValue({ id: 'w1', root: v1, roots: [v1, v2], file: null, tabs: [], rightPanel: defaultRightPanelIdentity(), sidebarCollapsed: false, sidebarLens: 'files' })
+        await storage.init()
+      },
+    )
+    await act(async () => undefined)
+    act(() => {
+      rowByPath(multi.el, `${v1}/Projects`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => undefined)
+    const multiDeep = rowByPath(multi.el, `${v1}/Projects/deep.md`)
+    expect(multiDeep).not.toBeNull()
+    const multiBody = multi.el.querySelector<HTMLElement>('.sidebar__body')!
+    lift(multiDeep)
+    mouse(multiBody, 'mousemove', { clientY: 1, buttons: 1, metaKey: true })
+    mouse(multiBody, 'mouseup', { clientY: 1, metaKey: true })
+    expect(multi.props.onRenameFile).not.toHaveBeenCalled()
+  })
+
+  it('YAZ-6782: Focus folder items do not drag-reorder when Focus sort is not Manual', async () => {
+    const v = `/v-manual-${++vaults}`
+    const { el, bridge } = await mount(
+      {
+        root: v,
+        lens: 'focus',
+        settings: { ...MANUAL, sidebarSort: { ...MANUAL.sidebarSort, focus: { by: 'name', reverse: false } } },
+      },
+      async (b) => {
+        b.tree.mockResolvedValue({ root: v, tree: NODES(v), generatedAt: 1 } as never)
+        b.focusFolders.get.mockImplementation(async (root: string, scope?: unknown) =>
+          scope === 'vault' ? [{ id: 'f1', name: 'Sprint', created: 1, at: 0, items: [{ vault: root.slice(1), path: 'c.md' }, { vault: root.slice(1), path: 'b.md' }] }] : [],
+        )
+        b.window.identity.mockResolvedValue({ id: 'w1', root: v, roots: [v], file: null, tabs: [], rightPanel: defaultRightPanelIdentity(), sidebarCollapsed: false, sidebarLens: 'focus' })
+        await storage.init()
+      },
+    )
+    await act(async () => undefined)
+    const row = rowByPath(el, `${v}/c.md`)
+    expect(row).not.toBeNull()
+    expect(row?.dataset.reorder).toBeUndefined()
+    expect(row?.getAttribute('draggable')).not.toBe('true')
+    lift(row)
+    mouse(rowByPath(el, `${v}/b.md`), 'mousemove', { clientY: 1, buttons: 1 })
+    mouse(rowByPath(el, `${v}/b.md`), 'mouseup', { clientY: 1 })
+    expect(bridge.file.dragOut).not.toHaveBeenCalled()
+  })
+
   it('YAZ-5989: Files manual reorder asks onFileAction; Cancel writes nothing; Allow writes and attaches vault to onReordered', async () => {
     const v = `/v-manual-${++vaults}`
     const allow = vi.fn(async () => false)

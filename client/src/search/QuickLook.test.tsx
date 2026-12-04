@@ -320,4 +320,17 @@ describe('the preview panel of the search (YAZ-2662 D5)', () => {
     expect(readFile).not.toHaveBeenCalled()
     expect(crepes).toEqual([])
   })
+
+  it('YAZ-6780 W6: threads vault root into ReadOnlyPage so local and parent-relative images resolve', async () => {
+    readFile.mockResolvedValue(file('/v/Guides/Notes.md', '![pic](../assets/pic.png)'))
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(<QuickLook path="/v/Guides/Notes.md" title="Notes" watch={watch} wikilinks={createWikilinkResolveSource()} root="/v" onClose={vi.fn()} />)
+    })
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(crepes).toHaveLength(1)
+    expect(crepes[0].opts.image).toEqual({ root: '/v', pagePath: '/v/Guides/Notes.md' })
+  })
 })

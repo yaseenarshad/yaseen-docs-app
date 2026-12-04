@@ -48,6 +48,8 @@ import { DocumentZoom } from '../editor/DocumentZoom'
 import { CrepeFeature } from '../editor/crepe'
 import { features } from '../editor/featureConfig'
 import { FindBar } from '../editor/find/FindBar'
+import { ImageModal } from '../editor/image/ImageModal'
+import type { GalleryImage } from '../editor/image/imageOptions'
 import { createFindChannel } from '../editor/find/findChannel'
 import { FoldAllButton } from '../editor/FoldAllButton'
 import { copyText, type LinkActions } from '../editor/linkMenu'
@@ -258,6 +260,10 @@ export function ExplorePage({ path, mode, gone = 0, title, idInTitle = false, va
   const pageId = usePageId(idInTitle ? vault.wikilinks : undefined, path)
   const titles = usePathTitles(vault.wikilinks)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [openImage, setOpenImage] = useState<{ images: GalleryImage[]; index: number } | null>(null)
+  useEffect(() => {
+    setOpenImage(null)
+  }, [path, mode])
   // A head narrower than it needs folds into ⋯ (YAZ-4956).
   const headRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLSpanElement>(null)
@@ -463,8 +469,8 @@ export function ExplorePage({ path, mode, gone = 0, title, idInTitle = false, va
         openPath: open,
         onNotice: (m) => doors.current.onNotice(m),
       },
-      // Pictures resolve against the page's folder, as in its page (YAZ-1656).
-      image: { root, pagePath: path },
+      // Pictures resolve against the page's folder, as in its page (YAZ-1656); double-click opens lightbox (YAZ-6780 W7).
+      image: { root, pagePath: path, onOpenImage: setOpenImage },
       // "Reviews (n)" under each card (YAZ-5000): the card window's table; its delete writes the file, as there.
       cardReviews:
         doors.current.review === undefined
@@ -1178,6 +1184,7 @@ export function ExplorePage({ path, mode, gone = 0, title, idInTitle = false, va
                   {ready !== null && <PageMenu view={editorViewOf(ready)} extra={pageMenu} reading />}
                   {/* The links' hover panel (YAZ-5920), on `document.body` over the stack (YAZ-5908). */}
                   {linkPreview !== undefined && <CardPreviewHost store={hoverLinks.store} cardOf={linkCard} scopeOf={linkPreview.scopeOf} diagramDarkColors={linkPreview.diagramDarkColors} />}
+                  {openImage !== null && <ImageModal key={openImage.images[openImage.index].src} images={openImage.images} index={openImage.index} onClose={() => setOpenImage(null)} />}
                 </>
               )}
             </>

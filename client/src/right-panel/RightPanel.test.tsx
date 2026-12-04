@@ -73,10 +73,11 @@ describe('RightPanel', () => {
     expect(el.querySelector('[aria-label="Close UP-001 - Abdul"]')).not.toBeNull()
   })
 
-  it('a board row has no icon, so it always names its kind: its extension shows after the name; a page shows none (YAZ-3536 D4, S29)', () => {
+  it('YAZ-6779 W3: right-panel rows show FileIcon and hide board extensions unless File icons are Off; a page shows no ending', () => {
     const el = mount({ ...base(), items: ['/v/Flow.drawio', '/v/Beta.md'], expanded: null })
     expect([...el.querySelectorAll('.right-panel__label')].map((label) => label.textContent)).toEqual(['Flow.drawio', 'Beta'])
-    expect(el.querySelector('.right-panel__label .name-ending')?.className).toBe('name-ending name-ending--always')
+    expect(el.querySelector('.right-panel__label .name-ending')?.className).toBe('name-ending')
+    expect([...el.querySelectorAll<HTMLElement>('.right-panel__label > .file-icon')].map((i) => i.dataset.kind)).toEqual(['diagram', 'markdown'])
     expect(el.querySelector('[aria-label="Close Flow"]')).not.toBeNull()
   })
 
@@ -271,5 +272,28 @@ describe('RightPanel', () => {
     act(() => move?.click())
     expect(onMoveToMain).toHaveBeenCalledExactlyOnceWith('/v/Beta.md')
     expect(el.querySelector('.ctx-menu')).toBeNull()
+  })
+
+  it('YAZ-6779: folder headers in RightPanel render open folder icon when expanded and closed when collapsed', async () => {
+    const el = mount({
+      ...base(),
+      roots: ['/rf'],
+      items: ['/rf/Projects', '/rf/Archive'],
+      expanded: '/rf/Projects',
+    })
+    vi.mocked(api.tree).mockResolvedValueOnce({
+      root: '/rf',
+      tree: [
+        { type: 'dir', name: 'Projects', path: '/rf/Projects', children: [] },
+        { type: 'dir', name: 'Archive', path: '/rf/Archive', children: [] },
+      ],
+      generatedAt: 1,
+    })
+    await act(async () => void (await fetchTree('/rf')))
+    const headers = [...el.querySelectorAll<HTMLElement>('.right-panel__header')]
+    expect(headers[0].querySelector('.file-icon')?.getAttribute('data-kind')).toBe('folder')
+    expect(headers[0].querySelector('.file-icon')?.hasAttribute('data-open')).toBe(true)
+    expect(headers[1].querySelector('.file-icon')?.getAttribute('data-kind')).toBe('folder')
+    expect(headers[1].querySelector('.file-icon')?.hasAttribute('data-open')).toBe(false)
   })
 })

@@ -197,21 +197,27 @@ describe('Mod-Enter on a line outside a bullet: strike the line (YAZ-3797)', () 
     expect(md(crepe)).toBe('* item\n\n  more\n')
   })
 
-  it('a selected rule or code block: the lines next to it do not change (YAZ-3797, final check)', async () => {
-    for (const markdown of ['above\n\n---\n\nbelow\n', 'above\n\n```\ncode\n```\n\nbelow\n']) {
-      const { crepe } = await mount(markdown)
-      const before = md(crepe)
+  it('a selected code block does not change on ⌘↵; a selected rule inserts a blank line below without striking adjacent lines (YAZ-3797, YAZ-6772 W8)', async () => {
+    const selectNode = (crepe: Awaited<ReturnType<typeof mount>>['crepe'], name: 'hr' | 'code_block') => {
       crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
         let at = -1
         view.state.doc.forEach((node, offset) => {
-          if (node.type.name === 'hr' || node.type.name === 'code_block') at = offset
+          if (node.type.name === name) at = offset
         })
         view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at)))
       })
-      press(crepe, 'Mod-Enter')
-      expect(md(crepe)).toBe(before)
     }
+    const code = await mount('above\n\n```\ncode\n```\n\nbelow\n')
+    const codeBefore = md(code.crepe)
+    selectNode(code.crepe, 'code_block')
+    press(code.crepe, 'Mod-Enter')
+    expect(md(code.crepe)).toBe(codeBefore)
+
+    const rule = await mount('above\n\n---\n\nbelow\n')
+    selectNode(rule.crepe, 'hr')
+    press(rule.crepe, 'Mod-Enter')
+    expect(md(rule.crepe)).toBe('above\n\n***\n\n<br />\n\nbelow\n')
   })
 
   it('an image-only line has no text: alone it is not a task, and in a group it gets no strike (YAZ-3797, final check)', async () => {

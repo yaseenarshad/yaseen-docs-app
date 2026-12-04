@@ -20,6 +20,7 @@
  */
 
 import type { EmbedAlign } from '@shared/embedOptions'
+import { buildVaultUrl } from '@shared/vaultUrl'
 
 /** `scheme:` per RFC 3986 — the `//` is not required (`data:`, `mailto:`). */
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
@@ -45,12 +46,12 @@ export function pageDirRel(root: string, pagePath: string): string {
 
 /**
  * A markdown src is ALREADY a URL-ish string: CommonMark (and Obsidian, which writes `%20`) percent-
- * encodes spaces and friends. Each segment is decoded ONCE, then encoded for the vault URL, so
- * `case%20a.png` and a raw `case a.png` both reach main as the file name `case a.png` — never as
- * `case%2520a.png`. A malformed escape (`100%.png`) is kept verbatim rather than thrown on.
+ * encodes spaces and friends. Each segment is decoded ONCE before `buildVaultUrl` encodes the query
+ * value, so `case%20a.png` and a raw `case a.png` both reach main as the file name `case a.png` —
+ * never as `case%2520a.png`. A malformed escape (`100%.png`) is kept verbatim rather than thrown on.
  */
-function encodeRef(ref: string): string {
-  return ref.split('/').map((seg) => encodeURIComponent(decodeSegment(seg))).join('/')
+function decodeRef(ref: string): string {
+  return ref.split('/').map(decodeSegment).join('/')
 }
 
 function decodeSegment(seg: string): string {
@@ -63,12 +64,14 @@ function decodeSegment(seg: string): string {
 
 /**
  * The URL the `<img>` loads for `src` as written in a page whose directory is `pageDirRel`
- * (see `pageDirRel()`); schemed srcs pass through untouched.
+ * (see `pageDirRel()`); schemed srcs pass through untouched. A leading `/` means "from the vault
+ * root", so `from` is omitted and vault-root resolution runs before page-relative lookup.
  */
 export function imageSrc(root: string, pageDirRel: string, src: string): string {
   if (hasScheme(src)) return src
-  const ref = src.replace(/^\/+/, '')
-  return `app://vault/${encodeURIComponent(root)}/${encodeRef(ref)}?from=${encodeURIComponent(pageDirRel)}`
+  const fromRoot = src.startsWith('/')
+  const ref = decodeRef(src.replace(/^\/+/, ''))
+  return fromRoot ? buildVaultUrl(root, ref) : buildVaultUrl(root, ref, pageDirRel)
 }
 
 /** `'x|400'`, `'x|400 align=center'`, `'x|align=right'` → parsed options; `'x'`, `'a|b'`, `'a|0'`, `'a|400 bogus'` → plain alt text. */

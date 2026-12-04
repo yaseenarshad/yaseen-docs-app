@@ -9,10 +9,17 @@ import { createWikilinkResolveSource } from '../wikilink/linkResolve'
 import { imageSrc } from '../image/imageSrc'
 
 describe('cardLook (YAZ-5153)', () => {
-  it('the desktop: a picture and a sound load from `app://vault/…`, from the page`s folder', () => {
+  it('the desktop: a picture and a sound load from `app://vault/…`, from the page`s folder, including parent-relative `../` paths (YAZ-6780 / TREV-23)', () => {
     const look = cardLook(createWikilinkResolveSource(), undefined, { root: '/v', pagePath: '/v/Bio/Cells.md' })
     expect(look.image?.('img/a b.png')).toBe(imageSrc('/v', 'Bio', 'img/a b.png'))
     expect(look.image?.('img/a b.png')).toMatch(/^app:\/\/vault\//)
+
+    const peopleLook = cardLook(createWikilinkResolveSource(), undefined, { root: '/v', pagePath: '/v/People/Trevor Rea.md' })
+    const trevUrl = peopleLook.image?.('../assets/people/TREV-23.jpg')
+    expect(trevUrl).toBe(imageSrc('/v', 'People', '../assets/people/TREV-23.jpg'))
+    expect(trevUrl).toMatch(/^app:\/\/vault\/\?/)
+    expect(trevUrl).toContain('ref=..%2Fassets%2Fpeople%2FTREV-23.jpg')
+    expect(trevUrl).toContain('from=People')
   })
 
   it('another host: its own `src` turns the vault path into the URL, for pictures and sounds alike', () => {

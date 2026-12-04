@@ -96,6 +96,9 @@ describe('which blocks get the pickers', () => {
       return el.className
     })
     expect(parts).toEqual([
+      'row:Add line above',
+      'row:Add line below',
+      'document-zoom__divider',
       'picker:Line darkness:Default (50%) ▾',
       'picker:Line thickness:Default (3px) ▾',
       'picker:Line style:Default (Solid) ▾',

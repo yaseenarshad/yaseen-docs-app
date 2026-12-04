@@ -58,7 +58,7 @@ export default function PagePreview({ root, node, name, hint, wikilinks, idInTit
         <PlaceName className="board-preview__folder" path={dirname(node.path)} kind="folder" label={boardFolder(root, node.path)} />
       </div>
       {hint !== undefined && <div className="board-preview__hint">{hint}</div>}
-      <ReadOnlyPage className="page-preview__body" path={node.path} wikilinks={wikilinks} maxChars={PAGE_PREVIEW_CHARS} unreadable="Preview unavailable" />
+      <ReadOnlyPage className="page-preview__body" path={node.path} root={root} wikilinks={wikilinks} maxChars={PAGE_PREVIEW_CHARS} unreadable="Preview unavailable" />
     </div>,
     // The page's body, or a Files window's floating popup (YAZ-3357 D9).
     portalTarget(anchor),

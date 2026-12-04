@@ -41,16 +41,20 @@ describe('Content width and Card width (YAZ-5144)', () => {
     })
   })
 
-  it('YAZ-6420: Picture position Center emits --image-align-start and --image-align-end; Left emits neither', () => {
-    const tp = (over: Partial<SettingsState>) => tablePositionVars({ ...DEFAULT_SETTINGS, ...over })
+  it('YAZ-6420 / YAZ-6772: Picture position Center emits --image-text-align; Left emits nothing unless resetDefaults is true', () => {
+    const tp = (over: Partial<SettingsState>, opts?: { resetDefaults?: boolean }) => tablePositionVars({ ...DEFAULT_SETTINGS, ...over }, opts)
     expect(tp({ imagePosition: 'left' })).toEqual({})
-    expect(tp({ imagePosition: 'center' })).toEqual({ '--image-align-start': 'auto', '--image-align-end': 'auto' })
+    expect(tp({ imagePosition: 'center' })).toEqual({ '--image-text-align': 'center' })
     expect(tp({ tablePosition: 'center', drawingPosition: 'center', imagePosition: 'center' })).toEqual({
       '--page-table-inline': 'auto',
       '--drawing-align-start': 'auto',
       '--drawing-align-end': 'auto',
-      '--image-align-start': 'auto',
-      '--image-align-end': 'auto',
+      '--image-text-align': 'center',
+    })
+    expect(tp({ drawingPosition: 'left', imagePosition: 'left' }, { resetDefaults: true })).toEqual({
+      '--drawing-align-start': '0',
+      '--drawing-align-end': 'auto',
+      '--image-text-align': 'left',
     })
   })
 

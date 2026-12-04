@@ -172,9 +172,10 @@ describe('the menu on a table', () => {
       expect(labels(view)).toEqual(['Add line above', 'Add line below', ...SETTINGS])
     })
 
-    it('a table in a bullet: the probe in its first header cell opens the eight settings', async () => {
+    it('a table in a bullet: the probe in its first header cell opens Add line above/below and the eight settings without Turn into (YAZ-6772 W8)', async () => {
       const { view } = await openWithHit(BULLET, firstHeader)
-      expect(labels(view)).toEqual(SETTINGS)
+      expect(labels(view)).toEqual(['Add line above', 'Add line below', ...SETTINGS])
+      expect(popupOf(view)!.querySelector('button[aria-label="Bullet list"]')).toBeNull()
     })
 
     it('the bullet\'s own handle (the probe on its line) shows the bullet\'s rows only, no table settings (YAZ-3727 D13)', async () => {

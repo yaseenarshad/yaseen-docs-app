@@ -38,31 +38,33 @@ function menuLine(doc: Node, inside: number): number | null {
 }
 
 /**
- * A bullet whose first block is a code block or a table (YAZ-4800: "i have a code block that is on a bullet and i cant
- * figure out how to remove the bullet // the same is the case for tables"): the item's first block and its kind, from
- * the item itself (its dot) or its first block (the handle on it); null for any other target.
+ * A non-text block (code block, table, or horizontal rule) for the 6-dot menu (YAZ-4800, YAZ-6772 W8):
+ * - Code block or table standalone or first in a bullet → `Turn into` strip + `Add line above / below` (`strip: true`).
+ * - 2nd+ code block or table inside a bullet, or any horizontal rule (`hr`) → `Add line above / below` only (`strip: false`).
  */
-function blockItem(doc: Node, inside: number): { pos: number; kind: ListKind | null } | null {
+function blockItem(doc: Node, inside: number): { pos: number; kind: ListKind | null; strip: boolean } | null {
   if (inside < 0 || inside >= doc.content.size) return null
   const node = doc.nodeAt(inside)
+  if (node?.type.name === 'hr') return { pos: inside, kind: null, strip: false }
   let itemPos: number | null = null
-  if (node?.type.name === 'list_item') itemPos = inside
-  else {
+  if (node?.type.name === 'list_item') {
+    if (node.firstChild?.type.name === 'hr') return { pos: inside + 1, kind: null, strip: false }
+    itemPos = inside
+  } else {
     const $pos = doc.resolve(inside)
     if ($pos.parent.type.name === 'list_item' && $pos.index() === 0) itemPos = $pos.before()
-    // A code block or a table in no bullet (YAZ-4800 demo: "a table that doesnt have any bullet doesnt show the option
-    // to put it on a bullet … same for code block"): the strip makes it the first block of a new bullet.
-    // A block that is a later block of a bullet is IN one: no strip, as the table's cell probe below (YAZ-4800).
-    else if (node !== null && (node.type.name === 'table' || node.type.spec.code === true)) return $pos.parent.type.name === 'list_item' ? null : { pos: inside, kind: null }
-    else {
+    // A code block or a table in no bullet gets the strip + Add line; as a later block of a bullet it gets Add line only (YAZ-6772 W8).
+    else if (node !== null && (node.type.name === 'table' || node.type.spec.code === true)) {
+      return $pos.parent.type.name === 'list_item' ? { pos: inside, kind: null, strip: false } : { pos: inside, kind: null, strip: true }
+    } else {
       // A table's handle points into its first cell (YAZ-3795): the table is an ancestor.
       for (let depth = $pos.depth; depth > 0; depth--) {
         if ($pos.node(depth).type.name !== 'table') continue
         const tablePos = $pos.before(depth)
         const $table = doc.resolve(tablePos)
         if ($table.parent.type.name === 'list_item' && $table.index() === 0) itemPos = $table.before()
-        else if ($table.parent.type.name === 'list_item') return null
-        else return { pos: tablePos, kind: null }
+        else if ($table.parent.type.name === 'list_item') return { pos: tablePos, kind: null, strip: false }
+        else return { pos: tablePos, kind: null, strip: true }
         break
       }
     }
@@ -73,7 +75,7 @@ function blockItem(doc: Node, inside: number): { pos: number; kind: ListKind | n
   if (item == null || first == null || (first.isTextblock && first.type.spec.code !== true)) return null
   const list = doc.resolve(itemPos).parent
   const kind: ListKind = typeof item.attrs.checked === 'boolean' ? 'checklist' : list.type.name === 'ordered_list' ? 'numberedList' : 'bulletList'
-  return { pos: itemPos + 1, kind }
+  return { pos: itemPos + 1, kind, strip: true }
 }
 
 /** Highlighted text that covers the line: its lines are the ones that change. */
@@ -162,6 +164,7 @@ function addLineRows(view: Parameters<RowProvider>[0], blockPos: number): MenuRo
 function blockItemStrip(view: Parameters<RowProvider>[0], inside: number): (MenuStrip | MenuRow)[] {
   const block = blockItem(view.state.doc, inside)
   if (block === null) return []
+  if (!block.strip) return addLineRows(view, block.pos)
   const pick: LinePick = () => [{ pos: block.pos, kind: block.kind, paragraph: false }]
   return [
     {

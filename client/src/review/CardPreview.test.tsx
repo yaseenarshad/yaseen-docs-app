@@ -288,6 +288,33 @@ describe('Preview a card (YAZ-5152)', () => {
     }
   })
 
+  it('YAZ-6780 W7: single-clicking a card image does not advance; double-clicking opens ImageModal; Esc closes ImageModal first', () => {
+    const { onClose } = mount('![portrait](../assets/p.png)\n\n---\nBack side')
+    const img = el.querySelector<HTMLImageElement>('.card__side img')!
+    expect(img).not.toBeNull()
+    expect(el.querySelectorAll('.card__side')).toHaveLength(1)
+    // Single click on image must not flip/advance card.
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(el.querySelectorAll('.card__side')).toHaveLength(1)
+    // Double-click opens ImageModal.
+    act(() => {
+      img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    expect(document.querySelector('.image-modal-overlay')).not.toBeNull()
+    // First Escape closes ImageModal, NOT CardPreview.
+    const overlay = document.querySelector<HTMLElement>('.image-modal-overlay')!
+    act(() => {
+      overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(document.querySelector('.image-modal-overlay')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    // Second Escape closes CardPreview.
+    press('Escape')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('Esc closes, ahead of what is under it, and the keyboard goes back where it was (Edit card\'s editor, its caret kept)', () => {
     const editor = document.createElement('div')
     editor.tabIndex = -1

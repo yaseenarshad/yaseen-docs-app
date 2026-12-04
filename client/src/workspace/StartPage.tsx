@@ -15,7 +15,7 @@ import { api } from '../api'
 import { focusOpenDocument } from '../lib/focusHandoff'
 import type { NoticeKind } from '../lib/notice'
 import { pageLabel, useLatestTrees, type PathTitles } from '../lib/pageLabel'
-import { NameEnding } from '../sidebar/FileIcon'
+import { FileIcon, NameEnding } from '../sidebar/FileIcon'
 import { PlaceName } from '../sidebar/PlaceName'
 import { dirname, relTo } from '../lib/paths'
 import { shortRelativeTime } from '../lib/relativeTime'
@@ -414,10 +414,11 @@ export function StartPage({ roots, favorites, openTabs = NO_TABS, titles, onOpen
                       }} onContextMenu={(e) => (e.preventDefault(), onRowMenu(row.path, e.clientX, e.clientY, col === 'closed'))}>
                         {/* The chevron is the mouse's Space (D13): it opens and closes the folder here, and the row's own click — the folder in Files — does not follow. */}
                         {folder && <span className={`tree__chevron${open ? ' tree__chevron--open' : ''}`} onClick={(e) => (e.stopPropagation(), toggleDir(col, row.path))} />}
-                        {/* A start-page row has no icon, so a board always names its kind (YAZ-3536 D4, S29). */}
+                        {/* File/folder icon sits inside `.start__name` so spacing matches `.tree__label` with zero phantom gap when icons are Off (YAZ-6779). */}
                         <span className="start__name">
+                          <FileIcon path={row.path} folder={folder} open={open} />
                           {pageLabel(row.path, folder, titles)}
-                          {!folder && <NameEnding path={row.path} always />}
+                          {!folder && <NameEnding path={row.path} />}
                         </span>
                         {/* The folder the row is in, as the tab board names it; a row at the top of its vault names none. */}
                         {top && dir !== stripSlash(vault) && <PlaceName className="start__where" path={dir} kind="folder" label={relTo(vault, dir).split('/').join(' / ')} />}

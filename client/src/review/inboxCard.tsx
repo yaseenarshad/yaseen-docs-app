@@ -203,7 +203,7 @@ export function InboxCardPanel({ startDrag, bodyRef, band, more, children }: { s
  * on a blank, that word; on a shown word, it hides again (round 6); elsewhere on the card, the marked word — but not on
  * a link or a sound. A mouse never scrolls.
  */
-export function InboxCardFace({ text, path, vault, steps, doors, onStep, tour, wikilinkHover }: { text: string; path: string; vault: ExploreVault; steps: Pick<CardSteps, 'step' | 'mark' | 'showWord' | 'hideWord'>; doors: CardLinkDoors; onStep: (by: 'mouse') => void; /** The guided tour's mark (YAZ-5123), in the Inbox only. */ tour?: string; wikilinkHover?: WikilinkHover }) {
+export function InboxCardFace({ text, path, vault, steps, doors, onStep, tour, wikilinkHover, onOpenImage }: { text: string; path: string; vault: ExploreVault; steps: Pick<CardSteps, 'step' | 'mark' | 'showWord' | 'hideWord'>; doors: CardLinkDoors; onStep: (by: 'mouse') => void; /** The guided tour's mark (YAZ-5123), in the Inbox only. */ tour?: string; wikilinkHover?: WikilinkHover; onOpenImage?: (gallery: { images: Array<{ src: string; alt: string }>; index: number }) => void }) {
   const { step, mark, showWord, hideWord } = steps
   const onHoverLink =
     wikilinkHover === undefined
@@ -219,7 +219,7 @@ export function InboxCardFace({ text, path, vault, steps, doors, onStep, tour, w
       className="card card-screen card-inbox__card"
       data-tour={tour}
       onClick={(e) => {
-        if (!(e.target instanceof Element) || e.target.closest(`a[href], ${CARD_OPENS}, ${CARD_MEDIA}`) !== null) return
+        if (!(e.target instanceof Element) || e.target.closest(`a[href], ${CARD_OPENS}, ${CARD_MEDIA}, img:not(.card__board-img)`) !== null) return
         const word = e.target.closest<HTMLElement>('.card__blank, .card__hidden')
         if (word === null) return onStep('mouse')
         const n = Number(word.dataset.hidden)
@@ -227,7 +227,7 @@ export function InboxCardFace({ text, path, vault, steps, doors, onStep, tour, w
         else hideWord(n)
       }}
     >
-      <CardBody text={text} path={path} vault={vault} show={{ sides: step.sides, ...shownParts(step.open), next: mark }} doors={doors} onPillHover={onHoverLink} />
+      <CardBody text={text} path={path} vault={vault} show={{ sides: step.sides, ...shownParts(step.open), next: mark }} doors={doors} onPillHover={onHoverLink} onOpenImage={onOpenImage} />
     </div>
   )
 }

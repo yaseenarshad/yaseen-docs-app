@@ -16,13 +16,14 @@ import type { Crepe } from '@milkdown/crepe'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
+import { buildVaultUrl } from '@shared/vaultUrl'
 import { createCrepe, getMarkdownForSave } from '../createCrepe'
 import type { ImageOptions } from './imageOptions'
 import { HANDLE_DIRECTIONS, IMAGE_BROKEN_CLASS, IMAGE_FOLD_CLASS, IMAGE_HANDLE_CLASS, IMAGE_SELECTED_CLASS, IMAGE_VIEW_CLASS, MIN_WIDTH } from './imageView'
 
 const ROOT = '/v'
 const PAGE = '/v/pages/a.md'
-const VAULT_URL = (ref: string) => `app://vault/${encodeURIComponent(ROOT)}/${ref}?from=pages`
+const VAULT_URL = (ref: string) => buildVaultUrl(ROOT, ref, 'pages')
 
 const mounted: Array<{ crepe: Crepe; root: HTMLElement }> = []
 
@@ -405,6 +406,16 @@ describe('update', () => {
     expect(viewEl(root)?.hasAttribute('data-lone-image')).toBe(false)
     view.dispatch(view.state.tr.delete(pos, pos + 'caption '.length))
     expect(viewEl(root)?.getAttribute('data-lone-image')).toBe('true')
+  })
+  it('YAZ-6772 W4: pressing Escape on a selected non-board image deselects it and places the caret after it', async () => {
+    const { view } = await mount('![alt](images/a.png)\n')
+    const pos = imagePos(view)
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+    expect(view.state.selection instanceof NodeSelection).toBe(true)
+    const handled = view.someProp('handleKeyDown', (fn) => fn(view, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(handled).toBe(true)
+    expect(view.state.selection instanceof TextSelection).toBe(true)
+    expect(view.state.selection.from).toBe(pos + 1)
   })
 })
 

@@ -70,11 +70,13 @@ async function findByBasename(root: string, basename: string): Promise<string | 
 
 /** `rel` resolved against `dir` when it is a regular file INSIDE the vault; null for an escape or a miss. */
 async function existingUnderRoot(dir: string, ...rel: string[]): Promise<string | null> {
-  const p = path.resolve(dir, ...rel)
+  const base = path.resolve(dir)
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep
+  const p = path.resolve(base, ...rel)
   // The vault's edge holds on READS too (YAZ-876 sealed a pre-existing GRO-2139 gap): a ref
   // resolving outside `root` never reaches disk — it falls through to the basename search,
   // which walks only the tree and so cannot leave it.
-  if (!p.startsWith(dir + path.sep)) return null
+  if (!p.startsWith(prefix)) return null
   const st = await stat(p).catch(() => undefined)
   return st?.isFile() ? p : null
 }

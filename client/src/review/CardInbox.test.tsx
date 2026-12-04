@@ -3105,3 +3105,31 @@ describe('YAZ-5996 (D7): flipped 2-button defaults and live custom review hotkey
   })
 })
 
+describe('YAZ-6780 W7: card image click behavior and lightbox in CardInbox', () => {
+  it('single click on a card image does not advance steps; double click opens ImageModal and Escape closes only the lightbox', async () => {
+    mount('![Diagram](../assets/diagram.png)\n---\nBack side')
+    await flush()
+    const img = document.querySelector<HTMLImageElement>('.card-inbox img[alt="Diagram"]')
+    expect(img).not.toBeNull()
+    expect(document.body.textContent).not.toContain('Back side')
+    // Single click on image must NOT reveal the back side.
+    act(() => {
+      img!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(document.body.textContent).not.toContain('Back side')
+    expect(document.querySelector('.image-modal')).toBeNull()
+    // Double click opens the shared ImageModal lightbox.
+    act(() => {
+      img!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    })
+    expect(document.querySelector('.image-modal')).not.toBeNull()
+    expect(document.activeElement?.classList.contains('image-modal-overlay')).toBe(true)
+    // Escape on the focused overlay closes only the lightbox without leaving CardInbox.
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(document.querySelector('.image-modal')).toBeNull()
+    expect(document.querySelector('.card-inbox')).not.toBeNull()
+  })
+})
+
