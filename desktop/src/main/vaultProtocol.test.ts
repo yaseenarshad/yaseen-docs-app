@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { buildVaultUrl } from '@shared/vaultUrl'
 import { parseVaultUrl, resolveVaultUrl, revealVaultImage, serveVaultImage } from './vaultProtocol'
 
 /**
- * `app://vault/<root>/<ref…>?from=<dir>` (YAZ-1658, YAZ-1656 D1): the image URL the renderer
+ * `app://vault/?root=<root>&ref=<ref>[&from=<dir>]` (YAZ-1658, YAZ-6780): the image URL the renderer
  * builds and main serves. `parseVaultUrl` is the grammar, `serveVaultImage` the `protocol.handle`
  * branch with the file fetch injected, `revealVaultImage` the context menu's Reveal (YAZ-1666)
  * with the Finder call injected — so nothing here touches Electron.
@@ -14,11 +15,7 @@ import { parseVaultUrl, resolveVaultUrl, revealVaultImage, serveVaultImage } fro
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-/** The renderer's grammar, verbatim: root as ONE encoded segment, the ref split on `/`, `from` as a query. */
-function vaultUrl(root: string, ref: string, from?: string): string {
-  const base = `app://vault/${encodeURIComponent(root)}/${ref.split('/').map(encodeURIComponent).join('/')}`
-  return from === undefined ? base : `${base}?from=${encodeURIComponent(from)}`
-}
+const vaultUrl = (r: string, ref: string, from?: string): string => buildVaultUrl(r, ref, from)
 
 let root: string
 beforeAll(async () => {
@@ -54,36 +51,41 @@ describe('parseVaultUrl', () => {
     expect(parseVaultUrl('not a url')).toBeNull()
   })
 
-  it('rejects a relative root, an empty ref, and a malformed escape', () => {
-    expect(parseVaultUrl('app://vault/v/pic.png')).toBeNull()
-    expect(parseVaultUrl('app://vault/%2Fv')).toBeNull()
-    expect(parseVaultUrl('app://vault/%2Fv/')).toBeNull()
-    expect(parseVaultUrl('app://vault/%2Fv/%E0%A4%A.png')).toBeNull()
+  it('rejects a relative root, an empty ref, a non-root pathname, NUL bytes, and a malformed escape', () => {
+    expect(parseVaultUrl('app://vault/?root=v&ref=pic.png')).toBeNull()
+    expect(parseVaultUrl('app://vault/?root=%2Fv')).toBeNull()
+    expect(parseVaultUrl('app://vault/?root=%2Fv&ref=')).toBeNull()
+    expect(parseVaultUrl('app://vault/extra?root=%2Fv&ref=pic.png')).toBeNull()
+    expect(parseVaultUrl('app://vault/?root=%2Fv&ref=%E0%A4%A.png')).toBeNull()
+    expect(parseVaultUrl('app://vault/?root=%2Fv&ref=pic.png&from=a%00b')).toBeNull()
     expect(parseVaultUrl('app://vault')).toBeNull()
   })
 
-  it('a `..` in the URL path eats the root segment and leaves a relative one — null, in every spelling the parser collapses', () => {
-    // `/%2FUsers%2Fx/../../etc/passwd` → pathname `/etc/passwd`: root "etc" is not absolute.
-    expect(parseVaultUrl('app://vault/%2FUsers%2Fx/../../etc/passwd')).toBeNull()
-    expect(parseVaultUrl('app://vault/%2FUsers%2Fx/%2e%2e/%2e%2e/etc/passwd')).toBeNull()
-    expect(parseVaultUrl('app://vault/%2FUsers%2Fx/.%2e/etc/x.png')).toBeNull()
-    expect(parseVaultUrl(`app://vault/${encodeURIComponent('/v')}/../pic.png`)).toBeNull()
-  })
-
-  it('a `..` can only swap the root for another absolute root the renderer could have named outright', () => {
-    expect(parseVaultUrl('app://vault/%2Fv/../%2Fother/x.png')).toEqual({ root: '/other', ref: 'x.png' })
-  })
-
-  it('a `..` encoded inside a ref segment is not collapsed — it reaches the resolver as a ref', () => {
-    expect(parseVaultUrl('app://vault/%2FUsers%2Fx/..%2F..%2Fetc%2Fx.png')).toEqual({ root: '/Users/x', ref: '../../etc/x.png' })
+  it('preserves parent-relative `..` refs in query params instead of letting WHATWG URL normalization collapse them (YAZ-6780)', () => {
+    expect(parseVaultUrl(vaultUrl('/Users/x', '../assets/people/TREV-23.jpg', 'People'))).toEqual({
+      root: '/Users/x',
+      ref: '../assets/people/TREV-23.jpg',
+      from: 'People',
+    })
+    expect(parseVaultUrl(vaultUrl('/Users/x', '../../../assets/pic.png', 'a/b/c'))).toEqual({
+      root: '/Users/x',
+      ref: '../../../assets/pic.png',
+      from: 'a/b/c',
+    })
+    expect(parseVaultUrl(vaultUrl('/Users/x', '../../etc/x.png'))).toEqual({
+      root: '/Users/x',
+      ref: '../../etc/x.png',
+    })
   })
 })
 
 describe('resolveVaultUrl', () => {
   const file = async (url: string) => (await resolveVaultUrl(url))?.path ?? null
 
-  it('walks the Obsidian order: page-relative, then root-relative, then basename', async () => {
+  it('walks the Obsidian order: page-relative (including `../` and multi-level `../../../`), then root-relative, then basename', async () => {
     expect(await file(vaultUrl(root, 'pic.png', 'pages'))).toBe(path.join(root, 'pages', 'pic.png'))
+    expect(await file(vaultUrl(root, '../pics/pic.png', 'pages'))).toBe(path.join(root, 'pics', 'pic.png'))
+    expect(await file(vaultUrl(root, '../../pics/a b.png', 'pages/sub'))).toBe(path.join(root, 'pics', 'a b.png'))
     expect(await file(vaultUrl(root, 'pics/pic.png', 'pages'))).toBe(path.join(root, 'pics', 'pic.png'))
     expect(await file(vaultUrl(root, 'a b.png', 'pages/sub'))).toBe(path.join(root, 'pics', 'a b.png'))
     expect(await file(vaultUrl(root, 'ünï.PNG'))).toBe(path.join(root, 'ünï.PNG'))
@@ -157,10 +159,12 @@ describe('serveVaultImage', () => {
 })
 
 describe('revealVaultImage', () => {
-  it('a vault src reveals the file the protocol would have served', async () => {
+  it('a vault src reveals the file the protocol would have served, including parent-relative `../` refs (YAZ-6780)', async () => {
     const reveal = vi.fn(async (_file: string) => undefined)
     await revealVaultImage(vaultUrl(root, 'pic.png', 'pages'), reveal)
     expect(reveal).toHaveBeenCalledWith(path.join(root, 'pages', 'pic.png'))
+    await revealVaultImage(vaultUrl(root, '../pics/pic.png', 'pages'), reveal)
+    expect(reveal).toHaveBeenLastCalledWith(path.join(root, 'pics', 'pic.png'))
   })
 
   it('an http, data: or bundle src is a no-op: there is no file to reveal', async () => {
@@ -191,8 +195,9 @@ describe('sound files (YAZ-5014)', () => {
     }
   })
 
-  it('`![[tone.mp3]]` lands by its name alone (the basename walk), as an image does', async () => {
+  it('`![[tone.mp3]]` lands by its name alone (the basename walk) and parent-relative `../assets/audio/tone.mp3` resolves from nested pages (YAZ-6780)', async () => {
     expect(await resolveVaultUrl(vaultUrl(root, 'tone.mp3'))).toEqual({ path: path.join(root, 'assets', 'audio', 'tone.mp3'), mime: 'audio/mpeg' })
+    expect(await resolveVaultUrl(vaultUrl(root, '../assets/audio/tone.mp3', 'pages'))).toEqual({ path: path.join(root, 'assets', 'audio', 'tone.mp3'), mime: 'audio/mpeg' })
   })
 
   it('a range answers 206 with its Content-Range and only its bytes (the player seeks); past the end is 416', async () => {

@@ -973,7 +973,8 @@ export function createCrepe(opts: CreateCrepeOptions): Crepe {
                   cardDeps.editor === undefined
                     ? undefined
                     : // A card file's title shows in the Title field, unchanged here: the file's own tab renames it (YAZ-5164 part 3).
-                      (root, text, title, done, fileCard) => ({ editor: mountCardEditor({ root, text, title, make: cardDeps.editor!, titleField: fileCard ? 'show' : 'edit', doors: { done, changed: () => {} } }), keys: cardKeyRow() }),
+                      // Pass `cardPath` into the nested editor so embedded card images resolve from the card's folder (YAZ-6780 W2).
+                      (root, text, title, done, fileCard, cardPath) => ({ editor: mountCardEditor({ root, text, title, make: (r) => cardDeps.editor!(r, cardPath), titleField: fileCard ? 'show' : 'edit', doors: { done, changed: () => {} } }), keys: cardKeyRow() }),
                 follow,
                 hotkeys: cardDeps.hotkeys,
                 openHref: cardDeps.openHref,
@@ -1180,8 +1181,9 @@ function cardDepsOf(opts: CreateCrepeOptions, wikilinks: WikilinkResolveSource, 
     onNotice: opts.wikilinkNav?.onNotice ?? nav?.onNotice,
     reviews: opts.cardReviews,
     // Edit card with the page's editor (YAZ-5026): a second editor of this one's kind, with the card's on/off list.
-    editor: (root) => {
-      const crepe = createCrepe(cardEditorOptions(opts, root))
+    editor: (root, pagePath) => {
+      const editorOpts = pagePath !== undefined && opts.image !== undefined ? { ...opts, image: { ...opts.image, pagePath } } : opts
+      const crepe = createCrepe(cardEditorOptions(editorOpts, root))
       return { crepe, markdown: (doc) => postProcessMarkdown(crepe.editor.action((ctx) => ctx.get(serializerCtx)(doc))) }
     },
   }

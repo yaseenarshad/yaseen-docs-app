@@ -62,6 +62,7 @@ const OUTSIDE_IMAGE = 'outside.png'
 const PAGE_TEXT = [
   PAGE_BODY,
   '![a](images/a.png)',
+  '![parent](../assets/images/b.png)',
   '![b](assets/images/b.png)',
   '![deep](deep.png)',
   '![space](images/has%20space.png)',
@@ -73,8 +74,8 @@ const PAGE_TEXT = [
   '![sized|300](images/a.png)',
 ].join('\n\n') + '\n'
 
-/** The refs that must LOAD, by the alt each one carries; five `<img>`s with real pixels. */
-const GOOD_ALTS = ['a', 'b', 'deep', 'space', 'sized'] as const
+/** The refs that must LOAD, by the alt each one carries; six `<img>`s with real pixels. */
+const GOOD_ALTS = ['a', 'parent', 'b', 'deep', 'space', 'sized'] as const
 /** The refs that must BREAK, by the src the chip has to name back verbatim. */
 const BROKEN_SRCS = ['images/nope.png', '../../outside.png', 'blob:app://yaseen/dead'] as const
 
@@ -128,10 +129,10 @@ test('step 1 — every reference shape resolves the way Obsidian would, or break
   win = await appWindow(app, 'w1')
   await expect(editorOf(win)).toContainText(PAGE_BODY)
 
-  // Eight image NODES: the five that load and the three that cannot. The fenced line and the
+  // Nine image NODES: the six that load (including parent-relative `../`, YAZ-6780) and the three that cannot. The fenced line and the
   // wiki embed are not among them — see below.
-  await expect(imageViews(win)).toHaveCount(8)
-  await expect(readyViews(win)).toHaveCount(5)
+  await expect(imageViews(win)).toHaveCount(9)
+  await expect(readyViews(win)).toHaveCount(6)
   await expect(brokenChips(win)).toHaveCount(3)
 
   // --- the good refs: main resolved each one, and Chromium decoded real pixels ---
@@ -248,7 +249,7 @@ test('step 3 — Copy Image puts real pixels on the system clipboard', async () 
   // from here would be a flaky test of Electron rather than of this feature. What this spec owes
   // the menu is the other half — that an image is really rendered under the cursor for it to act
   // on, and that its action's effect (the clipboard above) is real.
-  await expect(readyViews(win)).toHaveCount(5)
+  await expect(readyViews(win)).toHaveCount(6)
 
   await quitApp(app)
 })

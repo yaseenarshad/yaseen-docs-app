@@ -10,7 +10,7 @@ import type { Clock, SyncEngine } from '../sync/engine'
 import { isEager } from '../sync/plan'
 import { uiSlicer, whenIdle as idleSoon, yieldToUi as defaultYield } from '../sync/yieldToUi'
 import { aheadPlan, type DayNumbers } from './plan'
-import { folderOf, mediaTarget } from './refs'
+import { folderOf, mediaTargetInfo } from './refs'
 
 /**
  * MEDIA AHEAD OF TIME (YAZ-5074 3D, decision 6): after each sync pass, the phone downloads the pictures and sounds of
@@ -644,8 +644,8 @@ export function createMediaAhead(options: MediaAheadOptions): MediaAhead {
   }
 
   function resolve(src: string, holder: string): string | null {
-    const target = mediaTarget(src)
-    return target === null || resolver === null ? null : resolver.resolve(target, folderOf(holder))
+    const info = mediaTargetInfo(src)
+    return info === null || resolver === null ? null : resolver.resolve(info.target, info.fromRoot ? undefined : folderOf(holder))
   }
 
   return {

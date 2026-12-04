@@ -77,6 +77,11 @@ describe('cardMediaPaths: a card`s files through the shared asset lookup (2B), f
     expect(cardMediaPaths('![](pics/x.png)', 'topics/page.md', resolve)).toEqual(['topics/pics/x.png'])
   })
 
+  it('YAZ-6780 W1: a leading `/` resolves from the vault root before the holder`s folder', () => {
+    expect(cardMediaPaths('![](/flag.png)', 'topics/page.md', resolve)).toEqual(['flag.png'])
+    expect(cardMediaPaths('![](flag.png)', 'topics/page.md', resolve)).toEqual(['topics/flag.png'])
+  })
+
   it('names with spaces, #, % and non-ASCII find their file; a link to no file gives nothing', () => {
     expect(cardMediaPaths('![](<my pic.png>) ![](a%23b.png) ![](100%.png) ![](café/größe.png) ![](none.png)', 'p.md', resolve)).toEqual([
       'my pic.png',

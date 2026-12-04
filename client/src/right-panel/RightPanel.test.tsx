@@ -73,10 +73,11 @@ describe('RightPanel', () => {
     expect(el.querySelector('[aria-label="Close UP-001 - Abdul"]')).not.toBeNull()
   })
 
-  it('a board row has no icon, so it always names its kind: its extension shows after the name; a page shows none (YAZ-3536 D4, S29)', () => {
+  it('YAZ-6779 W3: right-panel rows show FileIcon and hide board extensions unless File icons are Off; a page shows no ending', () => {
     const el = mount({ ...base(), items: ['/v/Flow.drawio', '/v/Beta.md'], expanded: null })
     expect([...el.querySelectorAll('.right-panel__label')].map((label) => label.textContent)).toEqual(['Flow.drawio', 'Beta'])
-    expect(el.querySelector('.right-panel__label .name-ending')?.className).toBe('name-ending name-ending--always')
+    expect(el.querySelector('.right-panel__label .name-ending')?.className).toBe('name-ending')
+    expect([...el.querySelectorAll<HTMLElement>('.right-panel__label > .file-icon')].map((i) => i.dataset.kind)).toEqual(['diagram', 'markdown'])
     expect(el.querySelector('[aria-label="Close Flow"]')).not.toBeNull()
   })
 

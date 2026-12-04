@@ -166,7 +166,7 @@ export function pageOverrideVars(pageSettings: SettingsState, overrides: VaultSe
   if (!PAGE_CSS_KEYS.some((k) => Object.hasOwn(overrides, k))) return NO_PAGE_OVERRIDE_VARS
   return {
     ...(overrides.contentWidth !== undefined || overrides.contentPosition !== undefined ? contentWidthVars(pageSettings) : {}),
-    ...(overrides.drawingPosition !== undefined || overrides.imagePosition !== undefined ? tablePositionVars(pageSettings) : {}),
+    ...(overrides.drawingPosition !== undefined || overrides.imagePosition !== undefined ? tablePositionVars(pageSettings, { resetDefaults: true }) : {}),
     ...(overrides.threadWidth !== undefined ? { '--thread-width': `${pageSettings.threadWidth}px` } : {}),
     ...(Object.hasOwn(overrides, 'threadColor') ? { '--thread-color': pageSettings.threadColor ?? 'initial' } : {}),
     ...(overrides.sectionStep !== undefined ? { '--section-step-setting': pageSettings.sectionStep } : {}),

@@ -87,6 +87,8 @@ const inTable = (side: LineSide): Command => (state, dispatch, view) => {
  */
 function embedBlockAtSelection(state: EditorState): number | null {
   const sel = state.selection
+  // Selected horizontal rule (`hr`): Enter / ⌘↵ / ⌘⇧↵ adds a line beside it (YAZ-6772 W8).
+  if (sel instanceof NodeSelection && sel.node.type.name === 'hr') return sel.from
   const $from = sel.$from
   if ($from.depth === 0) return null
   const whole = sel instanceof NodeSelection ? sel.node.type.name === 'image' : sel instanceof TextSelection && !sel.empty && sel.from === $from.start() && sel.to === $from.end()

@@ -592,8 +592,7 @@ export const imageBoardKeys = $prose(
           if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'image') return false
           const dom = view.nodeDOM(sel.from)
           const board = dom === null ? undefined : boardWindows.get(dom)
-          if (board === undefined) return false
-          if (board()?.handleKey(event) === true) return true
+          if (board?.()?.handleKey(event) === true) return true
           if (event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
           view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(sel.to))))
           return true

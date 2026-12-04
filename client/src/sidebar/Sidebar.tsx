@@ -1964,7 +1964,7 @@ export function Sidebar({
       <FocusFolderList
         kind={kind} onFold={setStackFold} folders={onlyFolder === undefined ? tab.folders : [onlyFolder]} only={onlyFolder?.id ?? null}
         onHideOthers={(id) => onFocusOnly?.(id)} roots={roots} editing={editingFolder} onEdit={setEditingFolder}
-        renderItems={(_folder, paths) => <Tree {...treeProps} nodes={favoriteRoots(forest!, paths)} move={fileMove} reorder={reorder} sort={sort} copies shift={1} />}
+        renderItems={(_folder, paths) => <Tree {...treeProps} nodes={favoriteRoots(forest!, paths)} move={fileMove} reorder={sort?.by === 'manual' ? reorder : undefined} sort={sort} copies shift={1} />}
         onRename={tab.rename} onDelete={tab.remove} scopesOf={tab.scopesOfFolder} onSetScope={tab.setFolderScope}
         onReorderFolders={tab.reorderFolders} scope={kind === 'favorites' ? lists.favoritesScope : lists.focusScope}
         onNew={newInFolder(kind)} pending={pending} openableOf={(paths) => paths.filter((path) => findNode(forest ?? [], path) !== null)}
@@ -2069,11 +2069,18 @@ export function Sidebar({
           onReordered?.({ name: nameOf(from), undo: () => tab.reorder(src.id, shown), redo: () => tab.reorder(src.id, next) })
           return true
         }
+  // Blank space is one vault's root only in a window with one vault, and only on a tab that has a tree of it (YAZ-3247 D12).
+  // With a folder shown alone in Files (YAZ-5790), blank space is that folder, and its row lights.
+  const blankAlone = !searching ? (lens === 'files' ? filesOnly : (onlyListDir?.path ?? null)) : null
+  const blankDrop = (blankAlone !== null || !multi) && !searching && lens !== 'sessions' && lens !== 'recents'
+  const blankDir = blankAlone ?? top
+  const blankLight = (): HTMLElement | null => (blankAlone === null ? headerRef.current : (bodyRef.current?.querySelector<HTMLElement>(`.tree__row[data-path="${CSS.escape(blankAlone)}"]`) ?? null))
+
   // Files under Manual (YAZ-5916): each folder's order, kept in the vault; read only while Files sorts by hand.
   const filesManual = settings.sidebarSort.files.by === 'manual'
   const filesOrder = useFilesOrder(ownRoots, filesManual, onNotice)
   const reordered = useCallback((name: string, undo: () => void, redo: () => void, vault?: string) => onReordered?.(vault === undefined ? { name, undo, redo } : { name, undo, redo, vault }), [onReordered])
-  const { fileMove, reorder, manual } = useTreeDrag(onRenameFile, onMoveEntries, orderRef, saveOrder, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finderDrag, folderDrop, filesOrder.save, reordered, onFileAction)
+  const { fileMove, reorder, manual } = useTreeDrag(onRenameFile, onMoveEntries, orderRef, saveOrder, rootOf, onNotice, selection, orderedSelectedPaths, dirs, vaultRows, finderDrag, folderDrop, filesOrder.save, reordered, onFileAction, { headerDir: multi ? null : top, blankDir: blankDrop ? blankDir : null, blankLight })
 
   // YAZ-1801 D3 (YAZ-3039): every vault's held-back files as tree paths, one Set that keeps its
   // identity until a list really changes — the memoised levels compare it by identity.
@@ -2153,13 +2160,6 @@ export function Sidebar({
       if (leaveTo !== null) onRevealInFiles(leaveTo)
       run(...args)
     }
-
-  // Blank space is one vault's root only in a window with one vault, and only on a tab that has a tree of it (YAZ-3247 D12).
-  // With a folder shown alone in Files (YAZ-5790), blank space is that folder, and its row lights.
-  const blankAlone = !searching ? (lens === 'files' ? filesOnly : (onlyListDir?.path ?? null)) : null
-  const blankDrop = (blankAlone !== null || !multi) && !searching && lens !== 'sessions' && lens !== 'recents'
-  const blankDir = blankAlone ?? top
-  const blankLight = (): HTMLElement | null => (blankAlone === null ? headerRef.current : (bodyRef.current?.querySelector<HTMLElement>(`.tree__row[data-path="${CSS.escape(blankAlone)}"]`) ?? null))
 
   // The active vault's word for a page (YAZ-4938), for the panel's own words; a row's menu and its delete ask read the row's vault.
   const unit = useVaultUnit(root)

@@ -19,7 +19,7 @@ import { placeOf } from '../test-placeName'
 
 const { readFile, crepes } = vi.hoisted(() => ({
   readFile: vi.fn<(path: string) => Promise<{ path: string; content: string; mtime: number; size: number }>>(),
-  crepes: [] as Array<{ defaultValue?: string; foldingOn?: () => boolean; destroy: () => void }>,
+  crepes: [] as Array<{ defaultValue?: string; foldingOn?: () => boolean; image?: { root: string; pagePath: string }; destroy: () => void }>,
 }))
 
 // The panel reads one file and writes nothing.
@@ -27,8 +27,8 @@ vi.mock('../api', () => ({ api: { readFile } }))
 
 /** A stand-in Crepe: records the Markdown it was handed. */
 vi.mock('../editor/createCrepe', () => ({
-  createCrepe: vi.fn((opts: { root: HTMLElement; defaultValue?: string; foldingOn?: () => boolean }) => {
-    const inst = { defaultValue: opts.defaultValue, foldingOn: opts.foldingOn, create: vi.fn(async () => {}), setReadonly: vi.fn(), destroy: vi.fn() }
+  createCrepe: vi.fn((opts: { root: HTMLElement; defaultValue?: string; foldingOn?: () => boolean; image?: { root: string; pagePath: string } }) => {
+    const inst = { defaultValue: opts.defaultValue, foldingOn: opts.foldingOn, image: opts.image, create: vi.fn(async () => {}), setReadonly: vi.fn(), destroy: vi.fn() }
     crepes.push(inst)
     return inst
   }),
@@ -179,6 +179,12 @@ describe('PagePreview', () => {
     } finally {
       settings.mockRestore()
     }
+  })
+
+  it('YAZ-6780 W6: passes vault root and pagePath as image options to ReadOnlyPage so local images resolve', async () => {
+    readFile.mockImplementation(file('![pic](../assets/p.png)\n'))
+    await show('/v/pages/Plan.md')
+    expect(crepes[0].image).toEqual({ root: '/v', pagePath: '/v/pages/Plan.md' })
   })
 
   it('YAZ-6567 1E: shows a page ID or card-file ID right after the name when idInTitle is on, and hides it when off or absent', async () => {

@@ -33,12 +33,19 @@ export const IconsContext = createContext<IconsHere | null>(null)
  * A CARD FILE (YAZ-5037) is the kind `card` in both icon sets, with no Material icon: app.css draws the card icon of
  * the `[[` picker in `--kind-card`. An icon of the user's own (a pick or a rule) still wins.
  */
-export function fileIconAttrs(here: IconsHere | null, path: string, folder: boolean): { 'data-kind': string; 'data-icon'?: string; 'data-icon-custom'?: ''; style: CSSProperties } {
+export function fileIconAttrs(here: IconsHere | null, path: string, folder: boolean, open = false): { 'data-kind': string; 'data-icon'?: string; 'data-icon-custom'?: ''; 'data-open'?: ''; style: CSSProperties } {
   const name = basename(path)
   const inside = here !== null && rootOfPath(here.roots, path) !== null
-  const { id, custom } = rowIcon(here?.rowIcons, path, name, folder ? 'folder' : 'file', false, inside)
+  const isOpen = folder && open
+  const { id, custom } = rowIcon(here?.rowIcons, path, name, folder ? 'folder' : 'file', isOpen, inside)
   if (!folder && !custom && here?.cards?.has(path) === true) return { 'data-kind': CARD_KIND_ICON, style: NO_STYLE }
-  return { 'data-kind': folder ? 'folder' : (fileKind(name) ?? 'other'), 'data-icon': id, ...(custom ? { 'data-icon-custom': '' as const } : {}), style: iconVars(id) as CSSProperties }
+  return {
+    'data-kind': folder ? 'folder' : (fileKind(name) ?? 'other'),
+    'data-icon': id,
+    ...(custom ? { 'data-icon-custom': '' as const } : {}),
+    ...(isOpen ? { 'data-open': '' as const } : {}),
+    style: iconVars(id) as CSSProperties,
+  }
 }
 
 /** The icon kind of a card file (YAZ-5037): `data-kind="card"`, as app.css names it. */
@@ -57,12 +64,12 @@ export function fileIconDecoration(here: IconsHere | null, path: string, folder:
 }
 
 /**
- * The icon before a name: a closed folder for a folder, else the file's. The caller puts it first in the name's label.
+ * The icon before a name: a closed or open folder for a folder (`open`, YAZ-6779), else the file's. The caller puts it first in the name's label.
  * `card`: a card file's icon (YAZ-5037), as its tree row and its tab show it, for a path the index does not know yet.
  */
-export const FileIcon = memo(function FileIcon({ path, folder = false, card = false }: { path: string; folder?: boolean; card?: boolean }) {
+export const FileIcon = memo(function FileIcon({ path, folder = false, open = false, card = false }: { path: string; folder?: boolean; open?: boolean; card?: boolean }) {
   const here = useContext(IconsContext)
-  const { style, ...attrs } = card ? { 'data-kind': CARD_KIND_ICON, style: NO_STYLE } : fileIconAttrs(here, path, folder)
+  const { style, ...attrs } = card ? { 'data-kind': CARD_KIND_ICON, style: NO_STYLE } : fileIconAttrs(here, path, folder, open)
   return <span className={`file-icon file-icon--${folder ? 'dir' : 'file'}`} {...attrs} style={style} aria-hidden />
 })
 
@@ -78,10 +85,9 @@ export const NewKindIcon = ({ kind }: { kind: CreateKind }) => <FileIcon path={N
 /**
  * A drawing's or a diagram's extension after its name (YAZ-3536 D4): app.css shows it only with File icons Off,
  * when no icon says the kind; any other file has none (D5). CSS, not a setting read here: a switch re-renders nothing.
- * `always`: a row that never has an icon (a Sessions row) shows it whatever the setting.
  */
-export function NameEnding({ path, always = false }: { path: string; always?: boolean }) {
+export function NameEnding({ path }: { path: string }) {
   const name = basename(path)
   const bare = boardBaseName(name)
-  return bare === name ? null : <span className={always ? 'name-ending name-ending--always' : 'name-ending'}>{name.slice(bare.length)}</span>
+  return bare === name ? null : <span className="name-ending">{name.slice(bare.length)}</span>
 }

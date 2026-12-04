@@ -106,7 +106,7 @@ export function QuickLook({ path, title, watch, wikilinks, root = null, darkColo
           </Suspense>
         ) : kind === 'markdown' ? (
           // A page that is gone, or that the app cannot read (S41), named as the tree names it.
-          <ReadOnlyPage key={path} className="quicklook__page" path={path} wikilinks={wikilinks} unreadable={<>Can&apos;t preview &quot;{title}&quot; — it is no longer there</>} />
+          <ReadOnlyPage key={path} className="quicklook__page" path={path} root={root} wikilinks={wikilinks} unreadable={<>Can&apos;t preview &quot;{title}&quot; — it is no longer there</>} />
         ) : kind === 'text' ? (
           <Suspense fallback={null}>
             <CodePreview key={path} path={path} watch={watch} />

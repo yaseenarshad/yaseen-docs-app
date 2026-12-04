@@ -410,7 +410,7 @@ export function mountCardEmbed(host: CardEmbedHost): CardEmbedHandle {
     const mount = document.createElement('div')
     mount.className = 'card__editor'
     dom.append(mount)
-    const { editor, keys } = doors.edit(mount, base.text, base.title, () => finishEdit(), base.cardFile === true)
+    const { editor, keys } = doors.edit(mount, base.text, base.title, () => finishEdit(), base.cardFile === true, card.path)
     dom.append(keys)
     edit = { editor, mount, keys, base }
     draw()

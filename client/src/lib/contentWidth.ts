@@ -53,14 +53,21 @@ export function contentWidthVars(s: SettingsState): Record<string, string> {
  * (`--page-table-inline: auto`), and the cards' own Left or Centre (`--card-table-inline`); none for Left and Same as
  * pages, so a card falls back to the pages' and a page to the look before. A missing or unknown value is the default.
  */
-export function tablePositionVars(s: SettingsState): Record<string, string> {
+export function tablePositionVars(s: SettingsState, opts?: { resetDefaults?: boolean }): Record<string, string> {
   const card: unknown = (s as Partial<SettingsState>).cardTablePosition
+  const drawingCenter = (s as Partial<SettingsState>).drawingPosition === 'center'
+  const imageCenter = (s as Partial<SettingsState>).imagePosition === 'center'
+  const reset = opts?.resetDefaults === true
   return {
     ...((s as Partial<SettingsState>).tablePosition === 'center' && { '--page-table-inline': 'auto' }),
     ...(card === 'left' && { '--card-table-inline': '0' }),
     ...(card === 'center' && { '--card-table-inline': 'auto' }),
-    ...((s as Partial<SettingsState>).drawingPosition === 'center' && { '--drawing-align-start': 'auto', '--drawing-align-end': 'auto' }),
-    ...((s as Partial<SettingsState>).imagePosition === 'center' && { '--image-align-start': 'auto', '--image-align-end': 'auto' }),
+    ...(drawingCenter
+      ? { '--drawing-align-start': 'auto', '--drawing-align-end': 'auto' }
+      : reset
+        ? { '--drawing-align-start': '0', '--drawing-align-end': 'auto' }
+        : {}),
+    ...(imageCenter ? { '--image-text-align': 'center' } : reset ? { '--image-text-align': 'left' } : {}),
   }
 }
 

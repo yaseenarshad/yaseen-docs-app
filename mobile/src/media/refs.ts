@@ -57,15 +57,29 @@ function decodePart(part: string): string {
   }
 }
 
-/** The vault path part of a source as `imageSrc` reads it: no leading `/`, each part decoded once. Null for a scheme or nothing. */
-export function mediaTarget(src: string): string | null {
+export interface MediaTargetInfo {
+  target: string
+  fromRoot: boolean
+}
+
+/** The vault path part of a source plus whether it had a leading `/` (vault-root-relative, YAZ-6780 W1). Null for a scheme or nothing. */
+export function mediaTargetInfo(src: string): MediaTargetInfo | null {
   if (SCHEME_RE.test(src)) return null
+  const fromRoot = src.startsWith('/')
   const ref = src.replace(/^\/+/, '')
   if (ref === '') return null
-  return ref
-    .split('/')
-    .map(decodePart)
-    .join('/')
+  return {
+    target: ref
+      .split('/')
+      .map(decodePart)
+      .join('/'),
+    fromRoot,
+  }
+}
+
+/** The vault path part of a source as `imageSrc` reads it: no leading `/`, each part decoded once. Null for a scheme or nothing. */
+export function mediaTarget(src: string): string | null {
+  return mediaTargetInfo(src)?.target ?? null
 }
 
 const IMG_TAG_RE = /<img\b([^>]*)>/gi
@@ -89,24 +103,24 @@ function htmlImageSources(html: string): string[] {
   return out
 }
 
-function walk(tokens: readonly Token[], out: string[]): void {
+function walk(tokens: readonly Token[], out: MediaTargetInfo[]): void {
   for (const token of tokens) {
     if (token.type === 'image') {
       const src = cleanUrl((token as Tokens.Image).href)
-      const target = src === null ? null : mediaTarget(src)
-      if (target !== null) out.push(target)
+      const info = src === null ? null : mediaTargetInfo(src)
+      if (info !== null) out.push(info)
     } else if (token.type === 'html') {
       // An HTML picture: DOMPurify's HTML profile keeps `<img>`, and the Mac's `applyLook` gives each `<img>`
       // of the card the vault URL. Its `src` reaches `imageSrc` as the attribute holds it (no `cleanUrl`).
       for (const src of htmlImageSources((token as Tokens.HTML).raw)) {
-        const target = mediaTarget(src)
-        if (target !== null) out.push(target)
+        const info = mediaTargetInfo(src)
+        if (info !== null) out.push(info)
       }
     } else if (token.type === 'cardLink') {
       const { inner, embed } = token as LinkToken
       if (embed && isAudioRef(inner)) {
-        const target = mediaTarget(inner.split('|')[0].trim())
-        if (target !== null) out.push(target)
+        const info = mediaTargetInfo(inner.split('|')[0].trim())
+        if (info !== null) out.push(info)
       }
     }
     const t = token as Tokens.Generic
@@ -120,14 +134,18 @@ function walk(tokens: readonly Token[], out: string[]): void {
   }
 }
 
-/** The sources of a card's pictures and sounds (vault paths as written, not resolved), in text order, each once. */
-export function cardMediaRefs(text: string): string[] {
+function cardMediaRefInfos(text: string): MediaTargetInfo[] {
   // Most cards hold no picture and no sound: no Markdown read for them. Every picture or sound starts with `![` or is
   // an HTML `<img>`.
   if (!text.includes('![') && !/<img/i.test(text)) return []
-  const out: string[] = []
+  const out: MediaTargetInfo[] = []
   walk(markdown.lexer(text), out)
-  return [...new Set(out)]
+  return out
+}
+
+/** The sources of a card's pictures and sounds (vault paths as written, not resolved), in text order, each once. */
+export function cardMediaRefs(text: string): string[] {
+  return [...new Set(cardMediaRefInfos(text).map((item) => item.target))]
 }
 
 /** The folder of a vault path ('' at the root). */
@@ -136,12 +154,13 @@ export const folderOf = (path: string): string => path.slice(0, Math.max(0, path
 /**
  * The vault files a card shows: each source resolved by the shared lookup (`makeAssetResolver`, 2B) from the folder of
  * `holder`, the file that HOLDS the card. An embedded card's links resolve from its own card file, never from the page
- * that embeds it. A link to no file gives nothing.
+ * that embeds it. A leading `/` resolves from the vault root (no `from`). A link to no file gives nothing.
  */
 export function cardMediaPaths(text: string, holder: string, resolve: (target: string, from?: string) => string | null): string[] {
   const out: string[] = []
-  for (const target of cardMediaRefs(text)) {
-    const path = resolve(target, folderOf(holder))
+  const dir = folderOf(holder)
+  for (const { target, fromRoot } of cardMediaRefInfos(text)) {
+    const path = resolve(target, fromRoot ? undefined : dir)
     if (path !== null && !out.includes(path)) out.push(path)
   }
   return out

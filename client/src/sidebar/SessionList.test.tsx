@@ -113,12 +113,13 @@ describe('SessionList (YAZ-3147 D6)', () => {
     expect(rows().map((r) => r.getAttribute('aria-expanded'))).toEqual(['false', 'false'])
   })
 
-  it('a board tab row has no icon, so it always names its kind: its extension shows after the name; a display name and a page get none (YAZ-3536 D4)', async () => {
+  it('YAZ-6779 W3: session tab rows show FileIcon and hide board extensions unless File icons are Off; a display name and a page get no ending', async () => {
     const BOARDS: Session = { id: 's3', name: 'Boards', tabs: [{ path: '/v/Flow.drawio' }, { path: '/v/Map.excalidraw', name: 'Roadmap' }, { path: '/v/c.md' }], roots: ['/v'], lastUsed: 30 }
     await mount([BOARDS])
     act(() => rows()[0].click())
     const endings = tabRows().map((row) => row.querySelector('.name-ending')?.className ?? null)
-    expect(endings).toEqual(['name-ending name-ending--always', null, null])
+    expect(endings).toEqual(['name-ending', null, null])
+    expect(tabRows().map((row) => row.querySelector<HTMLElement>('.tree__label > .file-icon')?.dataset.kind)).toEqual(['diagram', 'drawing', 'markdown'])
     expect(tabRows()[0].querySelector('.tree__label')?.textContent).toBe('Flow.drawio')
   })
 

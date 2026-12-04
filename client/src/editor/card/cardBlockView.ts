@@ -183,7 +183,7 @@ export interface CardDeps {
   /** The vault's card review (YAZ-5000): "Reviews (n)" under a card with reviews. Absent (a hover preview): no section. */
   reviews?: CardReviewDoorApi
   /** The page's editor for Edit card (YAZ-5026), mounted in `root`. Absent: Edit card is the raw-text code box. */
-  editor?: (root: HTMLElement) => CardCrepe
+  editor?: (root: HTMLElement, pagePath?: string) => CardCrepe
 }
 
 /** What the Reviews section under a card needs of its vault (YAZ-5000): the card window's settings and delete. */

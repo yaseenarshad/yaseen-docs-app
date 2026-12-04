@@ -363,6 +363,20 @@ describe('Edit card writes the original', () => {
 })
 
 describe('the ⋯ menu', () => {
+  it('YAZ-6780 W2: Edit card on an embedded card resolves relative images against the card file folder, not the host page folder', async () => {
+    const withImg = '---\nkind: card\n---\n```card\n![flag](../assets/flag.png)\n---\nParis\n```\n<!-- card: GEO-140, title "Capital of France" -->\n'
+    const { root } = await mount('![[GEO-140]]\n', { wikilinks: vault(records({ cardFile: { mtime: 99 } })) }, withImg)
+    const box = boxes(root)[0]!
+    await vi.waitFor(() => expect(box.querySelector('.card__body')?.textContent).toContain('Paris'))
+    press(box.querySelector('.card__edit'))
+    await cardEmbedOfDom(box)!.cardEditor!.ready
+    const editImg = box.querySelector<HTMLImageElement>('.card__editor img')!
+    expect(editImg).not.toBeNull()
+    // CARD_FILE is /v/cards/... (`from=cards`), NOT the host page /v/pages/plan.md (`from=pages`).
+    expect(editImg.getAttribute('src')).toContain('from=cards')
+    expect(editImg.getAttribute('src')).toContain('ref=..%2Fassets%2Fflag.png')
+  })
+
   it('YAZ-5697 round 2, YAZ-5966: the embed\'s ⋯ is the ONE card menu; one click on Archive card never archives: it says "Click again to archive"', async () => {
     const { root } = await mount('Plan ![[GEO-140]] end\n')
     const box = boxes(root)[0]!

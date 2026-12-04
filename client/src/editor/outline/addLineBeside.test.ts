@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Crepe } from '@milkdown/crepe'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { undo } from '@milkdown/kit/prose/history'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { createCrepe, getMarkdownForSave } from '../createCrepe'
 import { addLineBeside, addLineBesideCommand, tableAtSelection } from './addLineBeside'
@@ -238,5 +238,52 @@ describe('YAZ-4800 demo: ⌘↵ / ⌘⇧↵ in a table', () => {
     expect(prev?.textContent).toBe('before')
     expect(next?.textContent).toBe('after')
     expect(pos).toBeGreaterThanOrEqual(tableAt)
+  })
+})
+
+describe('YAZ-6772 & W8: standalone images, 2nd+ bullet code/table blocks, and horizontal rules', () => {
+  const keyPress = (view: EditorView, key: string, opts: { metaKey?: boolean; shiftKey?: boolean } = {}) => {
+    const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts })
+    view.someProp('handleKeyDown', (fn) => fn(view, ev))
+  }
+
+  it('YAZ-6772: Enter / ⌘↵ / ⌘⇧↵ on a selected standalone picture adds a line below / above (matching board embeds)', async () => {
+    const { view } = await mount('![pic](a.png)\n')
+    let imgPos = -1
+    view.state.doc.descendants((node, pos) => {
+      if (imgPos < 0 && node.type.name === 'image') imgPos = pos
+    })
+    expect(imgPos).toBeGreaterThanOrEqual(0)
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, imgPos)))
+    keyPress(view, 'Enter')
+    expect(view.state.doc.childCount).toBe(2)
+    expect(view.state.doc.child(1).type.name).toBe('paragraph')
+    expect(view.state.doc.child(1).textContent).toBe('')
+
+    // Re-select image and press ⌘⇧↵ to add a line above.
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, imgPos)))
+    keyPress(view, 'Enter', { metaKey: true, shiftKey: true })
+    expect(view.state.doc.childCount).toBe(3)
+    expect(view.state.doc.child(0).type.name).toBe('paragraph')
+    expect(view.state.doc.child(0).textContent).toBe('')
+  })
+
+  it('YAZ-6772 W8: Enter / ⌘⇧↵ on a selected horizontal rule (`hr`) adds a line below / above', async () => {
+    const { view } = await mount('above\n\n***\n\nbelow\n')
+    const hrPos = blockPos(view, 'hr')
+    const beforeCount = view.state.doc.childCount
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    keyPress(view, 'Enter')
+    expect(view.state.doc.childCount).toBe(beforeCount + 1)
+    expect(view.state.doc.child(1).type.name).toBe('hr')
+    expect(view.state.doc.child(2).type.name).toBe('paragraph')
+    expect(view.state.doc.child(2).textContent).toBe('')
+
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, blockPos(view, 'hr'))))
+    keyPress(view, 'Enter', { metaKey: true, shiftKey: true })
+    expect(view.state.doc.childCount).toBe(beforeCount + 2)
+    expect(view.state.doc.child(1).type.name).toBe('paragraph')
+    expect(view.state.doc.child(1).textContent).toBe('')
+    expect(view.state.doc.child(2).type.name).toBe('hr')
   })
 })

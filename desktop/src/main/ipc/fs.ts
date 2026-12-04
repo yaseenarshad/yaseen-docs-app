@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { statSync } from 'node:fs'
 import path from 'node:path'
 import { nativeImage, net, screen, type IpcMainInvokeEvent } from 'electron'
 import { CONTRACT } from '@shared/ipc'
@@ -17,7 +17,7 @@ import { carryCrossVaultAssets } from '../fs/carryAssets'
 import { createDir, createFile } from '../fs/create'
 import { suppressExternalEdit, suppressExternalRoot, withSuppressedEdit } from '../fs/externalEditSuppress'
 import { readFile, writeFile } from '../fs/file'
-import { BridgeFailure, fsCall, isSkipped, requireAbsPath } from '../fs/fsUtils'
+import { BridgeFailure, isSkipped, requireAbsPath, toBridgeFailure } from '../fs/fsUtils'
 import { readHeads } from '../fs/heads'
 import { readTextHead } from '../fs/textHead'
 import { readImage } from '../fs/image'
@@ -493,6 +493,26 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
    * the calling window hears `file:drag-ended` with the drag's paths, so its box asks at once, and
    * whether the release was over Finder or the desktop (YAZ-5840 D1): only then does the box ask.
    */
+  // Active OS drag session guard (YAZ-6782): one native `startDrag` per sender at a time so
+  // overlapping IPC requests cannot start a second drag while macOS owns the cursor. Cleared on
+  // `whenMouseUp`, a matching `droppedHere` (same window or another), sender destruction, or timeout.
+  const DRAG_GUARD_MS = 65_000
+  let activeDrag: {
+    sender: IpcMainInvokeEvent['sender']
+    paths: readonly string[]
+    timer: ReturnType<typeof setTimeout>
+    cleanup: () => void
+  } | null = null
+  const sameSender = (a: IpcMainInvokeEvent['sender'], b: IpcMainInvokeEvent['sender']): boolean =>
+    a === b || (typeof a.id === 'number' && typeof b.id === 'number' && a.id === b.id)
+  const clearActiveDrag = (match?: typeof activeDrag): void => {
+    if (activeDrag === null || (match !== undefined && activeDrag !== match)) return
+    const current = activeDrag
+    activeDrag = null
+    clearTimeout(current.timer)
+    current.cleanup()
+  }
+
   handleWithEvent(CONTRACT.file.dragOut, async (e, req: unknown) => {
     const { paths, icon } = requireRequest(req)
     const files = requireStringArray(paths, 'paths').map((p) => requireAbsPath(p, 'paths'))
@@ -503,18 +523,48 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
     }
     const PNG = 'data:image/png;base64,'
     if (typeof icon !== 'string' || !icon.startsWith(PNG) || icon.length >= 64 * 1024) throw new BridgeFailure('BAD_REQUEST', "'icon' must be a PNG data URL under 64 KB")
-    for (const file of files) await fsCall(file, () => stat(file))
-    // A drop of these paths in another window of the app tells this one (YAZ-3263): `fs:dropped-here`.
-    rememberDragOut(e.sender, files)
+    for (const file of files) {
+      try {
+        statSync(file)
+      } catch (err) {
+        throw toBridgeFailure(err, file)
+      }
+    }
     if (process.env.YASEEN_DOCS_E2E_HIDDEN === '1') {
+      rememberDragOut(e.sender, files)
       const e2e = globalThis as { e2eDragOuts?: string[][] }
       ;(e2e.e2eDragOuts ??= []).push(files)
       return
     }
-    const { scaleFactor } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-    e.sender.startDrag({ file: files[0], files, icon: nativeImage.createFromBuffer(Buffer.from(icon.slice(PNG.length), 'base64'), { scaleFactor }) })
+    if (activeDrag !== null) {
+      if (sameSender(activeDrag.sender, e.sender) && activeDrag.sender.isDestroyed?.() !== true) return
+      clearActiveDrag()
+    }
+    // A drop of these paths in another window of the app tells this one (YAZ-3263): `fs:dropped-here`.
+    rememberDragOut(e.sender, files)
     const sender = e.sender
+    const onDestroyed = () => clearActiveDrag(session)
+    const timer = setTimeout(() => clearActiveDrag(session), DRAG_GUARD_MS)
+    timer.unref?.()
+    const session: NonNullable<typeof activeDrag> = {
+      sender,
+      paths: files,
+      timer,
+      cleanup: () => {
+        sender.removeListener?.('destroyed', onDestroyed)
+      },
+    }
+    sender.once?.('destroyed', onDestroyed)
+    activeDrag = session
+    const { scaleFactor } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    try {
+      sender.startDrag({ file: files[0], files, icon: nativeImage.createFromBuffer(Buffer.from(icon.slice(PNG.length), 'base64'), { scaleFactor }) })
+    } catch (err) {
+      clearActiveDrag(session)
+      throw err
+    }
     whenMouseUp((overFinder) => {
+      clearActiveDrag(session)
       if (!sender.isDestroyed()) sender.send(CONTRACT.file.onDragEnded.channel, { paths: files, overFinder })
     })
   })
@@ -524,6 +574,8 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
    */
   handleWithEvent(CONTRACT.file.droppedHere, async (e, req: unknown) => {
     const { paths } = requireRequest(req)
-    dropLanded(e.sender, requireStringArray(paths, 'paths').map((p) => requireAbsPath(p, 'paths')))
+    const files = requireStringArray(paths, 'paths').map((p) => requireAbsPath(p, 'paths'))
+    if (activeDrag !== null && files.some((file) => activeDrag!.paths.includes(file))) clearActiveDrag()
+    dropLanded(e.sender, files)
   })
 }

@@ -5,10 +5,10 @@
  * pair's round trips.
  */
 import { describe, expect, it } from 'vitest'
+import { buildVaultUrl } from '@shared/vaultUrl'
 import { formatAlt, hasScheme, imageSrc, pageDirRel, parseAlt } from './imageSrc'
 
 const ROOT = '/Users/me/My Vault'
-const ENC_ROOT = encodeURIComponent(ROOT)
 
 describe('imageSrc', () => {
   it('passes any schemed src through untouched', () => {
@@ -19,27 +19,29 @@ describe('imageSrc', () => {
   })
 
   it('a relative src becomes the vault URL with the page directory as `from`', () => {
-    expect(imageSrc(ROOT, 'pages/sub', 'images/a.png')).toBe(`app://vault/${ENC_ROOT}/images/a.png?from=pages%2Fsub`)
-    expect(imageSrc(ROOT, '', 'a.png')).toBe(`app://vault/${ENC_ROOT}/a.png?from=`)
+    expect(imageSrc(ROOT, 'pages/sub', 'images/a.png')).toBe(buildVaultUrl(ROOT, 'images/a.png', 'pages/sub'))
+    expect(imageSrc(ROOT, '', 'a.png')).toBe(buildVaultUrl(ROOT, 'a.png', ''))
+    expect(imageSrc(ROOT, 'People', '../assets/people/TREV-23.jpg')).toBe(buildVaultUrl(ROOT, '../assets/people/TREV-23.jpg', 'People'))
+    expect(imageSrc(ROOT, 'a/b/c', '../../../assets/pic.png')).toBe(buildVaultUrl(ROOT, '../../../assets/pic.png', 'a/b/c'))
   })
 
-  it('a leading slash is root-relative, not an OS path', () => {
-    expect(imageSrc(ROOT, 'pages', '/assets/a.png')).toBe(`app://vault/${ENC_ROOT}/assets/a.png?from=pages`)
+  it('a leading slash is root-relative, omitting `from` so root resolution runs first (YAZ-6780)', () => {
+    expect(imageSrc(ROOT, 'pages', '/assets/a.png')).toBe(buildVaultUrl(ROOT, 'assets/a.png'))
     expect(hasScheme('/assets/a.png')).toBe(false)
   })
 
-  it('encodes each segment on its own: spaces, unicode, `?`, `#` survive and `/` stays a separator', () => {
-    expect(imageSrc(ROOT, '', 'Pasted image 1.png')).toBe(`app://vault/${ENC_ROOT}/Pasted%20image%201.png?from=`)
-    expect(imageSrc(ROOT, '', 'img/日本語.png')).toBe(`app://vault/${ENC_ROOT}/img/%E6%97%A5%E6%9C%AC%E8%AA%9E.png?from=`)
-    expect(imageSrc(ROOT, '', 'a?b#c.png')).toBe(`app://vault/${ENC_ROOT}/a%3Fb%23c.png?from=`)
-    expect(imageSrc(ROOT, 'dir with space/ünï', 'a.png')).toBe(`app://vault/${ENC_ROOT}/a.png?from=dir%20with%20space%2F%C3%BCn%C3%AF`)
+  it('encodes query parameters cleanly: spaces, unicode, `?`, `#`, `+`, and `..` survive round-trip', () => {
+    expect(imageSrc(ROOT, '', 'Pasted image 1.png')).toBe(buildVaultUrl(ROOT, 'Pasted image 1.png', ''))
+    expect(imageSrc(ROOT, '', 'img/日本語.png')).toBe(buildVaultUrl(ROOT, 'img/日本語.png', ''))
+    expect(imageSrc(ROOT, '', 'a?b#c.png')).toBe(buildVaultUrl(ROOT, 'a?b#c.png', ''))
+    expect(imageSrc(ROOT, 'dir with space/ünï', 'a.png')).toBe(buildVaultUrl(ROOT, 'a.png', 'dir with space/ünï'))
   })
 
   it('decodes a percent-encoded src once, so `%20` written by Obsidian/CommonMark is never double-encoded', () => {
     expect(imageSrc(ROOT, '', 'images/case%20a.png')).toBe(imageSrc(ROOT, '', 'images/case a.png'))
-    expect(imageSrc(ROOT, '', 'images/case%20a.png')).toBe(`app://vault/${ENC_ROOT}/images/case%20a.png?from=`)
+    expect(imageSrc(ROOT, '', 'images/case%20a.png')).toBe(buildVaultUrl(ROOT, 'images/case a.png', ''))
     // A malformed escape is kept verbatim (encoded) instead of throwing.
-    expect(imageSrc(ROOT, '', '100%.png')).toBe(`app://vault/${ENC_ROOT}/100%25.png?from=`)
+    expect(imageSrc(ROOT, '', '100%.png')).toBe(buildVaultUrl(ROOT, '100%.png', ''))
   })
 
   it('a Windows-style drive letter is NOT a scheme we care about, but the regex says it is — documented', () => {

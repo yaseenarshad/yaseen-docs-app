@@ -9,7 +9,7 @@ import type { DecorationSet } from '@milkdown/kit/prose/view'
 import type { CardLink } from '@shared/cardLinks'
 import { optionsPipe, splitEmbed } from '@shared/embedOptions'
 import { WIKILINK_RE, eachPlainRun } from '../wikilink/wikilinkPlugin'
-import { boardEmbedTarget, isBoardSrc, type BoardCheck } from './boardEmbedText'
+import { boardEmbedTarget, type BoardCheck } from './boardEmbedText'
 
 /** One board embed of a textblock. */
 export interface BoardEmbedMatch {
@@ -75,16 +75,15 @@ export interface CardCheck {
 export const cardCheckOf = (state: EditorState): CardCheck | undefined => (boardEmbedKey.get(state)?.spec as { cards?: CardCheck } | undefined)?.cards
 
 /**
- * The paragraph at `pos` is one board embed and nothing else (YAZ-4907: a line goes beside it, as beside a code block or
- * a table): a board embed over its whole text (the host plugin there, `boardEmbed.ts`), or one board image node
- * (`imageView.ts`, a board of another vault). The 6-dot "Add line above / below" and Enter on a selected embed ask it
- * (`turnIntoRows.ts`, `addLineBeside.ts`).
+ * The paragraph at `pos` is one standalone embed or image and nothing else (YAZ-4907, YAZ-6772: a line goes beside
+ * it, as beside a code block or a table): a board embed over its whole text (`boardEmbed.ts`), or any lone `image`
+ * node (picture or board image, expanded or folded). The 6-dot "Add line above / below" and Enter/⌘↵/⌘⇧↵ ask it.
  */
 export function embedOnlyParagraph(state: EditorState, pos: number): boolean {
   const paragraph = state.doc.nodeAt(pos)
   if (paragraph?.type.name !== 'paragraph' || paragraph.childCount !== 1) return false
   const only = paragraph.firstChild!
-  if (only.type.name === 'image') return isBoardSrc(only.attrs.src as string)
+  if (only.type.name === 'image') return true
   if (boardEmbedKey.getState(state) === undefined) return false
   const embed = boardEmbedsIn(paragraph, pos, boardCheckOf(state))[0]
   return embed !== undefined && embed.from === pos + 1 && embed.to === pos + 1 + paragraph.content.size

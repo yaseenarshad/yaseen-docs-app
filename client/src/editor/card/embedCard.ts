@@ -23,8 +23,8 @@ export interface CardEmbedDoors {
    * card's key row to go under it. Absent: no Edit card. A door, not an import: the card editor's module reaches the
    * page's marks, which reach this host.
    */
-  /** `title`: the card's, for Edit card's Title field (YAZ-5164 part 3); `fileCard`: a card file's, its title read only here. */
-  edit?: (root: HTMLElement, text: string, title: string, done: () => void, fileCard: boolean) => { editor: CardEditor; keys: HTMLElement }
+  /** `title`: the card's, for Edit card's Title field (YAZ-5164 part 3); `fileCard`: a card file's, its title read only here; `cardPath`: the embedded card's own file path for relative image resolution (YAZ-6780 W2). */
+  edit?: (root: HTMLElement, text: string, title: string, done: () => void, fileCard: boolean, cardPath?: string) => { editor: CardEditor; keys: HTMLElement }
   /** The editor's one link follower: the name's click and the card's pills. */
   follow?: LinkFollow
   hotkeys?: () => HotkeyOverrides | undefined

@@ -325,8 +325,17 @@ const Card = memo(function Card(p: CardProps) {
         </span>
       ) : (
         <span className={`taboverview__title${p.inlineDrawing !== undefined ? ' taboverview__title--drawing' : ''}`}>
-          {p.inlineDrawing !== undefined && <FileIcon path={`${p.path}.excalidraw`} />}
-          {p.inlineDrawing !== undefined ? <span className="taboverview__title-text">{p.label}</span> : p.label}
+          {p.inlineDrawing !== undefined ? (
+            <>
+              <FileIcon path={`${p.path}.excalidraw`} />
+              <span className="taboverview__title-text">{p.label}</span>
+            </>
+          ) : (
+            <>
+              <FileIcon path={p.path} folder={isFolderPath(p.root, p.path)} />
+              {p.label}
+            </>
+          )}
           {p.asleep && <AsleepIcon className="taboverview__asleep" />}
         </span>
       )}

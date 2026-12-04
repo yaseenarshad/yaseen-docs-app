@@ -4,6 +4,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS } from '@shared/types'
+import { parseVaultUrl, type VaultUrl } from '@shared/vaultUrl'
 import { mimeFor, resolveAsset } from './fs/assets'
 
 /**
@@ -56,37 +57,7 @@ import { mimeFor, resolveAsset } from './fs/assets'
  * without Electron; `index.ts` passes `net.fetch` and `revealItem`.
  */
 
-export interface VaultUrl {
-  /** Absolute vault root, decoded. */
-  root: string
-  /** The image link as written, path segments decoded and re-joined with `/`. */
-  ref: string
-  /** Root-relative directory of the linking page, decoded; absent when the URL carries no `from`. */
-  from?: string
-}
-
-/** The grammar above, or null for anything else: another scheme or host, a relative root, an empty ref. */
-export function parseVaultUrl(url: string): VaultUrl | null {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return null
-  }
-  if (parsed.protocol !== 'app:' || parsed.host !== 'vault') return null
-  let segments: string[]
-  try {
-    segments = parsed.pathname.split('/').slice(1).map(decodeURIComponent)
-  } catch {
-    return null // a malformed escape (`%E0%A4%A`) throws; nothing to serve
-  }
-  const [root, ...refSegments] = segments
-  if (root === undefined || !path.isAbsolute(root)) return null
-  const ref = refSegments.join('/')
-  if (ref === '') return null
-  const from = parsed.searchParams.get('from')
-  return from === null ? { root, ref } : { root, ref, from }
-}
+export { parseVaultUrl, type VaultUrl }
 
 export interface VaultImage {
   /** Absolute path of the file that resolved, under the URL's root. */

@@ -157,13 +157,34 @@ afterEach(() => {
 })
 
 describe('StartPage', () => {
-  it('a board row has no icon, so it always names its kind: its extension shows after the name; a page shows none (YAZ-3536 D4, S29)', async () => {
+  it('YAZ-6779: every row shows a FileIcon inside `.start__name` (with `data-open` for expanded folders) and hides board extensions when icons are on', async () => {
     const v = vault()
-    const { el } = await mount({ trees: { [v]: [file(`${v}/Sketch.excalidraw`, 'drawing'), file(`${v}/plan.md`)] }, opens: { [v]: { [`${v}/Sketch.excalidraw`]: used(1, HOUR), [`${v}/plan.md`]: used(1, 2 * HOUR) } } })
+    const { el } = await mount({
+      trees: {
+        [v]: [
+          dir(`${v}/Projects`, [file(`${v}/Projects/child.md`)]),
+          file(`${v}/Sketch.excalidraw`, 'drawing'),
+          file(`${v}/plan.md`),
+        ],
+      },
+      opens: { [v]: { [`${v}/Sketch.excalidraw`]: used(1, HOUR), [`${v}/plan.md`]: used(1, 2 * HOUR) } },
+      favorites: { [v]: [`${v}/Projects`, `${v}/Sketch.excalidraw`, `${v}/plan.md`] },
+    })
     const [sketch, plan] = rowsOf(el, 'recent')
     expect([part(sketch, 'start__name'), part(plan, 'start__name')]).toEqual(['Sketch.excalidraw', 'plan'])
-    expect(sketch.querySelector('.name-ending')?.className).toBe('name-ending name-ending--always')
+    expect(sketch.querySelector('.name-ending')?.className).toBe('name-ending')
     expect(plan.querySelector('.name-ending')).toBeNull()
+    expect(sketch.querySelector<HTMLElement>('.start__name > .file-icon')?.dataset.kind).toBe('drawing')
+    expect(plan.querySelector<HTMLElement>('.start__name > .file-icon')?.dataset.kind).toBe('markdown')
+    // Folder icon updates `data-open` when toggled open on StartPage.
+    const proj = rowsOf(el, 'favorites')[0]!
+    const folderIcon = () => proj.querySelector<HTMLElement>('.start__name > .file-icon--dir')!
+    expect(folderIcon().dataset.kind).toBe('folder')
+    expect(folderIcon().hasAttribute('data-open')).toBe(false)
+    act(() => {
+      proj.querySelector<HTMLElement>('.tree__chevron')?.click()
+    })
+    expect(folderIcon().hasAttribute('data-open')).toBe(true)
   })
 
   it('S11, S12, S24: three columns; "Recent" shows the 8 pages last on show, the newest first, from every vault, each with its name, its folder and how long ago; the old line is gone', async () => {
