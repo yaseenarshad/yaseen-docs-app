@@ -563,10 +563,13 @@ export function registerFsIpc(store: Store, windows: Pick<WindowManager, 'idFor'
       clearActiveDrag(session)
       throw err
     }
-    whenMouseUp((overFinder) => {
-      clearActiveDrag(session)
-      if (!sender.isDestroyed()) sender.send(CONTRACT.file.onDragEnded.channel, { paths: files, overFinder })
-    })
+    whenMouseUp(
+      (overFinder) => {
+        clearActiveDrag(session)
+        if (!sender.isDestroyed()) sender.send(CONTRACT.file.onDragEnded.channel, { paths: files, overFinder })
+      },
+      () => clearActiveDrag(session),
+    )
   })
   /**
    * Files dropped anywhere in the calling window (YAZ-3263), reported when the drop fires: when they

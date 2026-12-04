@@ -273,4 +273,27 @@ describe('RightPanel', () => {
     expect(onMoveToMain).toHaveBeenCalledExactlyOnceWith('/v/Beta.md')
     expect(el.querySelector('.ctx-menu')).toBeNull()
   })
+
+  it('YAZ-6779: folder headers in RightPanel render open folder icon when expanded and closed when collapsed', async () => {
+    const el = mount({
+      ...base(),
+      roots: ['/rf'],
+      items: ['/rf/Projects', '/rf/Archive'],
+      expanded: '/rf/Projects',
+    })
+    vi.mocked(api.tree).mockResolvedValueOnce({
+      root: '/rf',
+      tree: [
+        { type: 'dir', name: 'Projects', path: '/rf/Projects', children: [] },
+        { type: 'dir', name: 'Archive', path: '/rf/Archive', children: [] },
+      ],
+      generatedAt: 1,
+    })
+    await act(async () => void (await fetchTree('/rf')))
+    const headers = [...el.querySelectorAll<HTMLElement>('.right-panel__header')]
+    expect(headers[0].querySelector('.file-icon')?.getAttribute('data-kind')).toBe('folder')
+    expect(headers[0].querySelector('.file-icon')?.hasAttribute('data-open')).toBe(true)
+    expect(headers[1].querySelector('.file-icon')?.getAttribute('data-kind')).toBe('folder')
+    expect(headers[1].querySelector('.file-icon')?.hasAttribute('data-open')).toBe(false)
+  })
 })

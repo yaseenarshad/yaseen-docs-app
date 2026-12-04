@@ -503,7 +503,13 @@ describe('the explore stack', () => {
     // The vault's view-only catalog: a board embed resolves its drawing through it (else "Missing drawing").
     expect(opts.viewOnlyLinks).toBe(viewOnly)
     expect(typeof (opts.linkLook as { icon: unknown }).icon).toBe('function')
-    expect(opts.image).toEqual({ root: '/v', pagePath: '/v/alpha.md' })
+    expect(opts.image).toEqual({ root: '/v', pagePath: '/v/alpha.md', onOpenImage: expect.any(Function) })
+    // YAZ-6780 W7: double-clicking an image inside Explore opens the shared ImageModal lightbox.
+    act(() => (opts.image as { onOpenImage: (g: { images: Array<{ src: string; alt: string }>; index: number }) => void }).onOpenImage({ images: [{ src: 'app://vault/?root=%2Fv&ref=a.png', alt: 'Pic' }], index: 0 }))
+    expect(document.querySelector('.image-modal')).not.toBeNull()
+    expect(document.activeElement?.classList.contains('image-modal-overlay')).toBe(true)
+    act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(document.querySelector('.image-modal')).toBeNull()
     expect(under.comments.at(-1)).toMatchObject({ path: '/v/alpha.md', order: 'oldest' })
     expect(under.comments.at(-1)?.content).toContain('# /v/alpha.md')
     expect(under.backlinks).toContain('/v/alpha.md')

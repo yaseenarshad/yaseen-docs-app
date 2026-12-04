@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { IndexRecord } from '@shared/types'
+import { parseVaultUrl } from '@shared/vaultUrl'
 import { type ParsedViews, parseViews } from '../viewSchema'
 import { ViewsPane } from '../ViewsPane'
 import { testFolderHost } from '../testFolderHost'
@@ -81,8 +82,8 @@ describe('YAZ-4802 demo: an Image cell in the table', () => {
     expect(cells[0].textContent).toBe('')
     const react = cells[1].querySelector<HTMLImageElement>('img.image-thumb')
     expect(react).not.toBeNull()
-    expect(react!.getAttribute('src')).toContain('assets/images/react.png')
-    expect(cells[2].querySelector('img')!.getAttribute('src')).toContain('assets/images/vercel.svg')
+    expect(parseVaultUrl(react!.getAttribute('src')!)).toMatchObject({ root: '/vault', ref: 'assets/images/react.png' })
+    expect(parseVaultUrl(cells[2].querySelector('img')!.getAttribute('src')!)).toMatchObject({ root: '/vault', ref: 'assets/images/vercel.svg' })
   })
 
   it('YAZ-4802 demo: the picture is drawn at the default 18px, as is', () => {

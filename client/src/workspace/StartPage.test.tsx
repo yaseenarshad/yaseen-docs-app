@@ -908,4 +908,19 @@ describe('StartPage', () => {
     expect(startCss).toMatch(/\.start__columns\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s)
     expect(startCss).toMatch(/@container\s*\(max-width:\s*\d+px\)\s*\{\s*\.start__columns\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
   })
+
+  it('YAZ-6779: Recently closed column and card files render FileIcon glyphs alongside other columns', async () => {
+    const v = vault()
+    const cardFile = { ...file(`${v}/Flash.md`), cardFile: true }
+    const { el } = await mount({
+      trees: { [v]: [dir(`${v}/Notes`), cardFile, file(`${v}/Closed.md`)] },
+      opens: { [v]: { [`${v}/Flash.md`]: used(2, HOUR) } },
+      closed: { [v]: { [`${v}/Closed.md`]: NOW - HOUR } },
+      favorites: { [v]: [`${v}/Notes`] },
+    })
+    const closedRow = el.querySelector<HTMLElement>(`.start__column[data-column="closed"] .start__row[data-path="${v}/Closed.md"]`)
+    expect(closedRow?.querySelector('.start__name .file-icon[data-kind="markdown"]')).not.toBeNull()
+    const cardRow = el.querySelector<HTMLElement>(`.start__column[data-column="recent"] .start__row[data-path="${v}/Flash.md"]`)
+    expect(cardRow?.querySelector('.start__name .file-icon[data-kind="card"]')).not.toBeNull()
+  })
 })

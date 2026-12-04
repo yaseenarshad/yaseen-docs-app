@@ -67,6 +67,9 @@ export function CardPreview({ card, vault, settings, doors, onNotice, onClose, l
   const band = bandTitle(headTitle, card.titleAt, settings?.titleAt ?? 'always', steps)
   useStepScroll(steps, true, rootRef)
   const [openImage, setOpenImage] = useState<{ images: GalleryImage[]; index: number } | null>(null)
+  useEffect(() => {
+    setOpenImage(null)
+  }, [cardKey])
   const live = useRef({ steps, onClose, leaveOn, onLeave, imageOpen: openImage !== null })
   live.current = { steps, onClose, leaveOn, onLeave, imageOpen: openImage !== null }
   /** Left by a click elsewhere: that click owns the keyboard, so it is not pulled back. */

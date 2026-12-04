@@ -50,31 +50,35 @@ describe('whenMouseUp (YAZ-3294 D24)', () => {
     expect(done.mock.calls).toEqual([[true], [false], [false], [false]])
   })
 
-  it('a helper that fails or runs out of time says nothing: the pointer coming back ends the drag, as before (S82)', () => {
+  it('a helper that fails or runs out of time says nothing to done, but still fires onEnd so drag locks clear (S82, YAZ-6782)', () => {
     const done = vi.fn()
-    whenMouseUp(done)
+    const onEnd = vi.fn()
+    whenMouseUp(done, onEnd)
     exit(Object.assign(new Error('Command failed'), { code: 1 }))
-    whenMouseUp(done)
+    whenMouseUp(done, onEnd)
     exit(Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
     exec.mockImplementation(() => {
       throw new Error('spawn EAGAIN')
     })
-    expect(() => whenMouseUp(done)).not.toThrow()
+    expect(() => whenMouseUp(done, onEnd)).not.toThrow()
     expect(done).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledTimes(3)
   })
 
-  it('off macOS, in the hidden e2e mode, and with the fake clipboard: nothing runs at all', () => {
+  it('off macOS, in the hidden e2e mode, and with the fake clipboard: nothing runs, and onEnd fires immediately', () => {
     const done = vi.fn()
+    const onEnd = vi.fn()
     onPlatform('linux')
-    whenMouseUp(done)
+    whenMouseUp(done, onEnd)
     onPlatform('darwin')
     vi.stubEnv('YASEEN_DOCS_E2E_HIDDEN', '1')
-    whenMouseUp(done)
+    whenMouseUp(done, onEnd)
     vi.stubEnv('YASEEN_DOCS_E2E_HIDDEN', '')
     vi.stubEnv('YASEEN_DOCS_FAKE_CLIPBOARD', '1')
-    whenMouseUp(done)
+    whenMouseUp(done, onEnd)
     expect(exec).not.toHaveBeenCalled()
     expect(done).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledTimes(3)
   })
 
   it('the script ends at once when no button is down, though the bridge hands the buttons back as a wrapper, not a number (found on Yasin\'s Mac)', () => {

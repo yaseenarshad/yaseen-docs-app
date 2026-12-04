@@ -1,7 +1,7 @@
 /**
- * Image node view CSS specificity and alignment rules (YAZ-6422), read as text (jsdom computes no imported sheet):
- * lone non-board, non-folded pictures align via --image-align-start/end, bullet-nested pictures stay flush left
- * unless explicitly aligned, and data-align overrides win without `!important`.
+ * Image node view CSS specificity and alignment rules (YAZ-6422, YAZ-6772), read as text (jsdom computes no imported sheet):
+ * lone non-board, non-folded pictures stay inline-block and align via --image-text-align on parent <p>,
+ * bullet-nested pictures stay flush left unless explicitly aligned, and data-align overrides win without `!important`.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'

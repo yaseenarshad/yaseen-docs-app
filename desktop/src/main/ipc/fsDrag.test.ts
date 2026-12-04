@@ -266,7 +266,10 @@ describe('fs:drag-out (YAZ-3254 D4)', () => {
     expect(await registered(CONTRACT.file.droppedHere)({ sender }, { paths })).toEqual({ ok: true, value: undefined })
     expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
     expect(sender.startDrag).toHaveBeenCalledTimes(3)
-    // Clean up active drag for subsequent tests.
+    // Clean up active drag via onEnd (e.g. non-macOS or osascript failure) and verify a subsequent drag is not blocked.
+    vi.mocked(whenMouseUp).mock.calls.at(-1)![1]?.()
+    expect(await registered(CONTRACT.file.dragOut)({ sender }, { paths, icon: PNG })).toEqual({ ok: true, value: undefined })
+    expect(sender.startDrag).toHaveBeenCalledTimes(4)
     vi.mocked(whenMouseUp).mock.calls.at(-1)![0](false)
   })
 
