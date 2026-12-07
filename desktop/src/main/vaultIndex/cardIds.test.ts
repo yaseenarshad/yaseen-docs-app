@@ -13,6 +13,7 @@ import { subscribe } from '../fs/watchers'
 import { writeConfig } from '../vaultConfig'
 import { CARD_PROPERTIES_MOVED, CARD_TITLES_MOVED, _swept, giveCardIds, sweepIds } from './idSweep'
 import { _evictAll, getIndex } from './index'
+import { mintIds } from './mint'
 import { extractLinks, extractTags } from '@shared/indexRecord'
 import { scanFile } from './scan'
 
@@ -199,70 +200,59 @@ describe('the one-time move of each card`s title onto its card line (YAZ-5308, d
   })
 })
 
-describe('a sync conflict copy never keeps a card (YAZ-5056)', () => {
+describe('sync conflict copies are never mutated on disk and stay isolated in the index (YAZ-6828, supersedes YAZ-5056 disk renumbering)', () => {
   // GitHub AutoSync keeps both sides of a conflict: `P.md` and `P (conflict <host>, <day>).md`. A space sorts before a
-  // dot, so the copy is FIRST in path order.
+  // dot, so the copy is FIRST in path order. YAZ-6828 leaves conflict copies untouched on disk (zero resurrections or
+  // rebase loops) and projects them as plain inert records at the index boundary so real files keep all IDs and cards.
   const mine = '2026-11-01T09:00:00.000Z good, 2026-11-05T09:00:00.000Z again'
   const theirs = '2026-11-01T09:00:00.000Z good, 2026-11-06T09:00:00.000Z good'
-  const union = [
-    { at: '2026-11-01T09:00:00.000Z', rating: 'good' },
-    { at: '2026-11-05T09:00:00.000Z', rating: 'again' },
-    { at: '2026-11-06T09:00:00.000Z', rating: 'good' },
-  ]
 
-  it('`P.md` keeps the ID and the union of reviews; the copy\'s card takes a new ID, no reviews, and `off`', async () => {
+  it('`P.md` keeps its page and card IDs untouched, and the conflict copy keeps every byte untouched on disk', async () => {
     const copyName = 'P (conflict Host, 2026-11-13).md'
-    const records = await vault({ 'P.md': `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`, [copyName]: `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${theirs}`)}` })
+    const realBytes = `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`
+    const copyBytes = `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${theirs}`)}`
+    const records = await vault({ 'P.md': realBytes, [copyName]: copyBytes })
     expect([...records.keys()].sort()[0]).toBe(at(copyName))
     await sweepIds(root, records, [...records.values()], () => undefined)
-    expect(await cardsIn('P.md')).toEqual([{ id: 'YAZ-7', off: false, next: false, reviews: union }])
-    const [copied] = await cardsIn(copyName)
-    expect(copied.id).not.toBe('YAZ-7')
-    expect(copied).toMatchObject({ off: true, next: false, reviews: [] })
-    // The page's own ID follows the same rule: `P.md` keeps YAZ-1, the copy takes a new one.
-    expect(await read('P.md')).toMatch(/^---\nid: YAZ-1\n---\n/)
-    expect(await read(copyName)).not.toMatch(/^---\nid: YAZ-1\n/)
+    expect(await read('P.md')).toBe(realBytes)
+    expect(await read(copyName)).toBe(copyBytes)
   })
 
-  it('a numbered conflict copy and a card file follow the rule too', async () => {
-    const copyName = 'Capital (conflict Mac-B, 2026-11-13 2).md'
-    const records = await vault({ 'Capital.md': `---\nkind: card\n---\n${card('Capital of France', `YAZ-9, ${mine}`)}`, [copyName]: `---\nkind: card\n---\n${card('Capital of France', `YAZ-9, ${theirs}`)}` })
+  it('numbered, card-file, Docs-sync, and parenthesized-hostname conflict copies receive zero disk writes, including un-IDed copies', async () => {
+    const copies = {
+      'Capital (conflict Mac-B, 2026-11-13 2).md': `---\nkind: card\n---\n${card('Capital of France', `YAZ-9, ${theirs}`)}`,
+      'P (conflict, 2026-11-13).md': `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${theirs}`)}`,
+      'Mac (conflict MacBook Pro (2), 2026-12-07).md': 'No ID yet\n',
+    }
+    const reals = {
+      'Capital.md': `---\nkind: card\n---\n${card('Capital of France', `YAZ-9, ${mine}`)}`,
+      'P.md': `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`,
+    }
+    const records = await vault({ ...reals, ...copies })
     await sweepIds(root, records, [...records.values()], () => undefined)
-    expect(await cardsIn('Capital.md')).toEqual([{ id: 'YAZ-9', off: false, next: false, reviews: union }])
-    expect(await cardsIn(copyName)).toMatchObject([{ off: true, reviews: [] }])
-    expect((await cardsIn(copyName))[0].id).not.toBe('YAZ-9')
+    for (const [rel, bytes] of Object.entries({ ...reals, ...copies })) expect(await read(rel)).toBe(bytes)
   })
 
-  it('the original swept alone keeps its card; two conflict copies with no original settle by path order', async () => {
+  it('the live index projects conflict copies as plain inert records while keeping their IDs in the read-only highestNumber floor', async () => {
+    await makeFirstMac(root)
     const copyName = 'P (conflict Host, 2026-11-13).md'
-    const P = `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`
-    const records = await vault({ 'P.md': P, [copyName]: `---\nid: YAZ-2\n---\n${card('Same text', `YAZ-7, ${theirs}`)}` })
-    await sweepIds(root, records, [records.get(at('P.md'))!], () => undefined, [], { cardWaits: new Map() })
-    expect(await read('P.md')).toBe(P)
-    const a = 'Q (conflict A, 2026-11-13).md'
-    const b = 'Q (conflict B, 2026-11-13).md'
-    const more = await vault({ [a]: card('Q', 'YAZ-20'), [b]: card('Q', 'YAZ-20') })
-    await sweepIds(root, more, [...more.values()], () => undefined)
-    expect((await cardsIn(a))[0].id).toBe('YAZ-20')
-    expect((await cardsIn(b))[0].id).not.toBe('YAZ-20')
-  })
-
-  it('the Docs app\'s own sync copy, `P (conflict, <day>).md` (no host), follows the rule too (YAZ-5089)', async () => {
-    const copyName = 'P (conflict, 2026-11-13).md'
-    const records = await vault({ 'P.md': `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`, [copyName]: `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${theirs}`)}` })
-    await sweepIds(root, records, [...records.values()], () => undefined)
-    expect(await cardsIn('P.md')).toEqual([{ id: 'YAZ-7', off: false, next: false, reviews: union }])
-    const [copied] = await cardsIn(copyName)
-    expect(copied.id).not.toBe('YAZ-7')
-    expect(copied).toMatchObject({ off: true, next: false, reviews: [] })
-  })
-
-  it('a conflict copy alone (the original was deleted) keeps its card as it is', async () => {
-    const copyName = 'P (conflict Host, 2026-11-13).md'
-    const bytes = `---\nid: YAZ-1\n---\n${card('Same text', `YAZ-7, ${mine}`)}`
-    const records = await vault({ [copyName]: bytes })
-    await sweepIds(root, records, [...records.values()], () => undefined)
-    expect(await read(copyName)).toBe(bytes)
+    const realBytes = `---\nid: YAZ-1\ntitle: Real Page\n---\n${card('Real card', `YAZ-7, ${mine}`)}`
+    const copyBytes = `---\nid: YAZ-50\ntitle: Real Page\naliases: [SecretAlias]\n---\nSee [[YAZ-1]]\n${card('Copy card', `YAZ-51, ${theirs}`)}`
+    await vault({ 'P.md': realBytes, [copyName]: copyBytes })
+    const index = await getIndex(root)
+    const realRec = index.records.find((r) => r.path === at('P.md'))
+    const copyRec = index.records.find((r) => r.path === at(copyName))
+    expect(realRec?.id).toBe('YAZ-1')
+    expect(realRec?.cards?.map((c) => c.id)).toEqual(['YAZ-7'])
+    expect(copyRec).toBeDefined()
+    expect(copyRec?.id).toBeUndefined()
+    expect(copyRec?.cards).toBeUndefined()
+    expect(copyRec?.aliases).toEqual([])
+    expect(copyRec?.links).toEqual([])
+    expect(copyRec?.title).toBe('P (conflict Host, 2026-11-13)')
+    // Newly minted IDs stay above IDs sitting inside conflict copies (YAZ-51 -> next is YAZ-52).
+    expect(await mintIds(root, 1)).toEqual(['YAZ-52'])
+    expect(await read(copyName)).toBe(copyBytes)
   })
 })
 

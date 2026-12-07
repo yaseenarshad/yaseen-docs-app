@@ -112,7 +112,8 @@ import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from '@shared/reviews'
 import type { CardReview } from '@shared/cardLine'
 import { CardPreviewHost, useCardPreview, type PreviewScope } from '../tabs/cardPreview'
 import { isCardFileContent } from '@shared/cardFileFormat'
-import { CardFileNotice } from './CardFileNotice'
+import { isSyncConflictCopy } from '@shared/syncConflict'
+import { MarkdownNotices } from './CardFileNotice'
 
 /**
  * A drawing tab (YAZ-3028 D2): its chrome arrives with the first drawing a window opens, in its own
@@ -492,13 +493,13 @@ function MarkdownEditor({ inFolderPage = false, drawingSettings, canvasPanel, on
   const [noLongerCard, setNoLongerCard] = useState<{ from: FileResponse; file: FileResponse } | null>(null)
   const wasCard = noLongerCard !== null && noLongerCard.from === read
   const file = wasCard ? noLongerCard.file : read
-  const cardFile = useMemo(() => !inFolderPage && !wasCard && read !== null && isCardFileContent(read.content), [inFolderPage, wasCard, read])
+  const cardFile = useMemo(() => !inFolderPage && !wasCard && !isSyncConflictCopy(path) && read !== null && isCardFileContent(read.content), [inFolderPage, wasCard, path, read])
   const toPage = useCallback((next: FileResponse) => read !== null && setNoLongerCard({ from: read, file: next }), [read])
   const content = (
     <>
       {state.status === 'loading' && file === null && <p className="editor-msg">Loading…</p>}
       {state.status === 'error' && <p className="editor-msg editor-msg--error">{state.message}</p>}
-      {wasCard && <CardFileNotice text="This file is no longer a card file." />}
+      <MarkdownNotices path={path} inFolderPage={inFolderPage} wasCard={wasCard} wikilinks={wikilinks} onOpenFile={onOpenFile} />
       {file !== null && cardFile && (
         <Suspense fallback={null}>
           <CardFileView key={file.path} file={file} root={root} wikilinks={wikilinks} wikilinkCandidates={wikilinkCandidates} viewOnlyLinks={viewOnlyLinks} onOpenFile={onOpenFile} onOpenLink={onOpenLink} onOpenLinkBackground={onOpenLinkBackground} onOpenExplore={onOpenExplore} exploreOnClick={exploreOnClick} newPageFolderFor={newPageFolderFor} hoverLinks={hoverLinks} previewScope={previewScope} diagramDarkColors={diagramDarkColors} hotkeys={hotkeys} onNotice={onNotice} onPage={toPage} onRetitle={onRetitle} onReread={reread} sync={sync} onSyncNow={onSyncNow} commentsOrder={commentsOrder} onChangeCommentsOrder={onChangeCommentsOrder} contentWidth={contentWidth} contentPosition={contentPosition} cardWidth={cardWidth} outsideChangeGlow={outsideChangeGlow} findFolds={findFolds} />

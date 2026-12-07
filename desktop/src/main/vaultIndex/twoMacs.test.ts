@@ -12,14 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { IDS_FILE } from '@shared/pageId'
 import { pageFileName } from '@shared/pageName'
 import { FOLDER_SETTINGS_FILE, MAX_FILE_BYTES, VAULT_CONFIG_DIR, type WatchEvent } from '@shared/types'
 import { vaultFiles } from '../fs/testFixture'
 import { _resetIndexCache } from './cache'
 import { _resetDiary, flushDiaries } from './diary'
-import { ID_WAIT_MS, _swept } from './idSweep'
-import { _evict, _evictAll, _setIdleMs, checkDuplicates, flushIndexCache, getIndex, giveIdsNow, initIndexCache, onIdFixes, saveIdsAnswer } from './index'
-import { COUNT_DIR, _actAs, macId, mintIds, type CountFile } from './mint'
+import { CARD_MOVE_WAIT_MS, CARD_TITLES_MOVED, ID_WAIT_STEP_MS, _swept, restoreFolderId, sweepWaitMs } from './idSweep'
+import { _evict, _evictAll, _setIdleMs, checkDuplicates, flushIndexCache, getIndex, giveIdsNow, initIndexCache, notifyIndexWake, onIdFixes, saveIdsAnswer } from './index'
+import { COUNT_DIR, _actAs, countsOf, macId, mintIds, type CountFile } from './mint'
 
 // The watcher: each Mac's index subscribes here, and `pump` is the only thing that reports to it.
 const watchers = vi.hoisted(() => new Map<string, Set<(ev: unknown) => void>>())
@@ -675,7 +676,8 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
 
   it('S60: an agent drops a file on the Air: the Air waits, the Pro gets the file by the sync and gives the number, and the Air gets the number by the sync and does nothing', async () => {
     await writeFile(path.join(air.root, 'x.md'), X)
-    await writesNothing(air, () => pump(air).then(() => later(9 * MINUTE)))
+    const airWait = sweepWaitMs(await countsOf(air.root))
+    await writesNothing(air, () => pump(air).then(() => later(airWait - 1000)))
     await sync()
     await pump(pro)
     expect(await idIn(pro, 'x.md')).toBe('YAZ-101')
@@ -687,47 +689,52 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     await converged()
   })
 
-  it('S61: the same with the Pro off: after 10 minutes, and not before, the Air gives the number', async () => {
+  it('S61: the same with the Pro off: after its rank wait, and not before, the Air gives the number', async () => {
     await quit(pro)
     await writeFile(path.join(air.root, 'x.md'), X)
-    await writesNothing(air, () => pump(air).then(() => later(ID_WAIT_MS - 1000)))
+    const airWait = sweepWaitMs(await countsOf(air.root))
+    await writesNothing(air, () => pump(air).then(() => later(airWait - 1000)))
     await later(1000)
     expect(await idIn(air, 'x.md')).toBe('YAZ-101')
-    // The Air has a count file now, and the Pro's is still the older one: the Pro stays the first Mac.
+    // The Air has a count file now, and the Pro's is still the older one: the Pro stays rank 0, Air is rank 1 (5 min).
+    expect(sweepWaitMs(await countsOf(air.root))).toBe(ID_WAIT_STEP_MS)
     await writeFile(path.join(air.root, 'y.md'), X)
     await writesNothing(air, () => pump(air))
   })
 
-  it('S62: a file with no ID comes to both Macs by the sync: the Pro gives the number at once, and the Air waits 10 minutes and then sees the ID', async () => {
+  it('S62: a file with no ID comes to both Macs by the sync: the Pro gives the number at once, and the Air waits and then sees the ID', async () => {
     await arrives('x.md', X)
+    const airWait = sweepWaitMs(await countsOf(air.root))
     await writesNothing(air, () => pump(air))
     await pump(pro)
     expect(await idIn(pro, 'x.md')).toBe('YAZ-101')
     await sync()
     await writesNothing(air, async () => {
       await pump(air)
-      await later(ID_WAIT_MS)
+      await later(airWait)
     })
     await converged()
   })
 
-  it('S52: a page duplicated while the apps were closed reaches both Macs: the Air waits 10 minutes, and then — the Pro still off — gives the COPY the number; the original keeps its ID', async () => {
+  it('S52: a page duplicated while the apps were closed reaches both Macs: the Air waits, and then — the Pro still off — gives the COPY the number; the original keeps its ID', async () => {
     await quit(pro)
     await quit(air)
     await arrives('a copy of seed.md', SEED['seed.md'])
-    await writesNothing(air, () => open(air).then(() => later(ID_WAIT_MS - 1000)))
+    const airWait = sweepWaitMs(await countsOf(air.root))
+    await writesNothing(air, () => open(air).then(() => later(airWait - 1000)))
     await later(1000)
     // `a copy of seed.md` is first in path order: only what the index knew before tells the original.
     expect([await idIn(air, 'seed.md'), await idIn(air, 'a copy of seed.md')]).toEqual(['YAZ-99', 'YAZ-101'])
   })
 
-  it('S53: a folder duplicated in Finder on the Air, the Pro off: the Air waits 10 minutes, then each page of the copy and its `.folder.md` get the next numbers, and the pages of the copy carry their folder values to the new folder ID', async () => {
+  it('S53: a folder duplicated in Finder on the Air, the Pro off: the Air waits, then each page of the copy and its `.folder.md` get the next numbers, and the pages of the copy carry their folder values to the new folder ID', async () => {
     const clients = await makeFolder(pro, 'Clients')
     await syncAndSee()
     await quit(pro)
     const original = await filesOf(air.root)
     await cp(path.join(air.root, 'Clients'), path.join(air.root, 'Clients copy'), { recursive: true })
-    await writesNothing(air, () => pump(air).then(() => later(ID_WAIT_MS - 1000)))
+    const airWait = sweepWaitMs(await countsOf(air.root))
+    await writesNothing(air, () => pump(air).then(() => later(airWait - 1000)))
     await later(1000)
     const [folder, page] = [await idIn(air, `Clients copy/${FOLDER_SETTINGS_FILE}`), await idIn(air, 'Clients copy/member.md')]
     expect([folder, page].sort()).toEqual(['YAZ-102', 'YAZ-103'])
@@ -746,17 +753,19 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     expect([await idIn(pro, 'x.md'), await idIn(pro, `Made in Finder/${FOLDER_SETTINGS_FILE}`)]).toEqual(['YAZ-101', 'YAZ-102'])
   })
 
-  it('a vault with no count file has no first Mac: a number the sweep gives waits 10 minutes there, and the Mac that then gives it is the first (R33)', async () => {
+  it('a vault with no count file has no rank-0 Mac: a number the sweep gives waits at least one step, and the Mac that then gives it becomes rank 0 (R33)', async () => {
     const solo: Mac = { name: 'solo', root: path.join(scratch, 'solo', 'vault'), seen: {}, on: false, notices: [] }
     await mkdir(path.join(solo.root, VAULT_CONFIG_DIR), { recursive: true })
     _actAs(solo.root, path.join(scratch, 'solo', 'app-data'))
     await writeFile(path.join(solo.root, VAULT_CONFIG_DIR, 'ids.json'), SEED[`${VAULT_CONFIG_DIR}/ids.json`])
     await writeFile(path.join(solo.root, 'x.md'), X)
+    const soloWait = sweepWaitMs(await countsOf(solo.root))
+    expect(soloWait).toBeGreaterThanOrEqual(ID_WAIT_STEP_MS)
     const seesAfter = async (ms: number): Promise<void> => {
       await vi.advanceTimersByTimeAsync(ms)
       await pump(solo)
     }
-    await writesNothing(solo, () => open(solo).then(() => seesAfter(ID_WAIT_MS - 1000)))
+    await writesNothing(solo, () => open(solo).then(() => seesAfter(soloWait - 1000)))
     await seesAfter(1000)
     expect(await idIn(solo, 'x.md')).toBe('YAZ-1')
     await write(solo, 'y.md', X)
@@ -805,16 +814,17 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     const on = await read(pro, `${VAULT_CONFIG_DIR}/ids.json`)
     await writeFile(path.join(air.root, VAULT_CONFIG_DIR, 'ids.json'), on)
     synced[`${VAULT_CONFIG_DIR}/ids.json`] = on
+    const airWait = sweepWaitMs(await countsOf(air.root))
     await writesNothing(air, async () => {
       expect((await getIndex(air.root)).ids).toBe(true)
       await pump(air)
-      await later(ID_WAIT_MS - 1000)
+      await later(airWait - 1000)
     })
     // The rest arrives. The Air has nothing left to give.
     await sync()
     await writesNothing(air, async () => {
       await pump(air)
-      await later(ID_WAIT_MS)
+      await later(airWait)
     })
     await converged()
   })
@@ -822,9 +832,10 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
   it('S66: the app on the Air restarts during the wait: the wait starts again', async () => {
     await quit(pro)
     await write(air, 'x.md', X)
-    await later(6 * MINUTE)
+    const airWait = sweepWaitMs(await countsOf(air.root))
+    await later(Math.floor(airWait / 2))
     await quit(air)
-    await writesNothing(air, () => open(air).then(() => later(ID_WAIT_MS - 1000)))
+    await writesNothing(air, () => open(air).then(() => later(airWait - 1000)))
     await later(1000)
     expect(await idIn(air, 'x.md')).toBe('YAZ-101')
   })
@@ -833,16 +844,20 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     const files = { 'broken.md': '---\nstatus: [unclosed\n---\nbody\n', 'big.md': 'x'.repeat(MAX_FILE_BYTES + 1) }
     for (const [rel, content] of Object.entries(files)) await arrives(rel, content)
     for (const mac of [pro, air]) await writesNothing(mac, () => pump(mac))
-    await writesNothing(pro, () => writesNothing(air, () => later(2 * ID_WAIT_MS)))
+    await writesNothing(pro, () => writesNothing(air, () => later(4 * ID_WAIT_STEP_MS)))
   })
 
   it('R34: ONE timer for a vault, however many files wait: it is set for the file that waited longest, set again for the next, and cleared when the index of the vault goes', async () => {
+    // Give Air its own count file (Rank 1 -> exact 5 min wait).
+    at('09:30')
+    await make(air, 'AirSeed')
+    await syncAndSee()
     await quit(pro)
-    _setIdleMs(10 * ID_WAIT_MS)
+    _setIdleMs(10 * ID_WAIT_STEP_MS)
     const set = vi.spyOn(globalThis, 'setTimeout')
     const cleared = vi.spyOn(globalThis, 'clearTimeout')
     /** Each timer set for a wait: no other timer of the app is that long, with the idle time moved out of the way. */
-    const waits = (): ReturnType<typeof setTimeout>[] => set.mock.calls.flatMap(([, ms], i) => (typeof ms === 'number' && ms >= MINUTE && ms <= ID_WAIT_MS ? [set.mock.results[i].value as ReturnType<typeof setTimeout>] : []))
+    const waits = (): ReturnType<typeof setTimeout>[] => set.mock.calls.flatMap(([, ms], i) => (typeof ms === 'number' && ms >= MINUTE && ms <= ID_WAIT_STEP_MS ? [set.mock.results[i].value as ReturnType<typeof setTimeout>] : []))
     await write(air, 'x1.md', X)
     await later(MINUTE)
     await write(air, 'x2.md', X)
@@ -851,12 +866,12 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     await mkdir(path.join(air.root, 'Made in Finder'))
     await pump(air)
     expect(waits()).toHaveLength(1)
-    // 10 minutes after the first file: only the first has waited long enough.
-    await later(8 * MINUTE)
-    expect([await idIn(air, 'x1.md'), await read(air, 'x2.md'), await read(air, 'x3.md')]).toEqual(['YAZ-101', X, X])
+    // 5 minutes after the first file: only the first has waited long enough.
+    await later(3 * MINUTE)
+    expect([await idIn(air, 'x1.md'), await read(air, 'x2.md'), await read(air, 'x3.md')]).toEqual(['YAZ-102', X, X])
     expect(waits()).toHaveLength(2)
     await later(MINUTE)
-    expect([await idIn(air, 'x2.md'), await read(air, 'x3.md')]).toEqual(['YAZ-102', X])
+    expect([await idIn(air, 'x2.md'), await read(air, 'x3.md')]).toEqual(['YAZ-103', X])
     expect(waits()).toHaveLength(3)
     // The index of the vault goes during the wait of the last file and of the folder: the timer is cleared, and nothing is given.
     const pending = waits()[2]
@@ -864,7 +879,7 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     _evict(air.root)
     air.on = false
     expect(cleared.mock.calls.some(([timer]) => timer === pending)).toBe(true)
-    await writesNothing(air, () => later(3 * ID_WAIT_MS))
+    await writesNothing(air, () => later(3 * ID_WAIT_STEP_MS))
     expect(waits()).toHaveLength(3)
   })
 
@@ -873,8 +888,260 @@ describe('a file that arrives with no ID: one Mac gives the number (S59 to S68, 
     await write(air, 'x.md', X)
     await saveIdsAnswer(air.root, false)
     const set = vi.spyOn(globalThis, 'setTimeout')
-    await later(3 * ID_WAIT_MS)
+    await later(4 * ID_WAIT_STEP_MS)
     expect(await read(air, 'x.md')).toBe(X)
     expect(set.mock.calls.filter(([, ms]) => typeof ms === 'number' && ms <= MINUTE / 60).length).toBeLessThan(5)
+  })
+})
+
+describe('YAZ-6828: 3+ Macs staggered turn-taking, sleep-wake guard, cardWaits, W1 & W2', () => {
+  const X = 'from an agent\n'
+
+  async function makeThirdMac(name: string): Promise<Mac> {
+    const root = path.join(scratch, name, 'vault')
+    await mkdir(root, { recursive: true })
+    _actAs(root, path.join(scratch, name, 'app-data'))
+    for (const [rel, content] of Object.entries(await filesOf(pro.root))) {
+      const file = path.join(root, rel)
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeFile(file, content)
+    }
+    return { name, root, seen: {}, on: false, notices: [] }
+  }
+
+  async function syncThree(macs: Mac[]): Promise<void> {
+    const snaps = await Promise.all(macs.map((m) => filesOf(m.root)))
+    const allKeys = new Set([...Object.keys(synced), ...snaps.flatMap((s) => Object.keys(s))])
+    for (const rel of allKeys) {
+      const changed = macs.map((m, i) => ({ m, val: snaps[i][rel], dirty: snaps[i][rel] !== synced[rel] })).filter((x) => x.dirty)
+      if (changed.length === 0) continue
+      const distinct = new Set(changed.map((c) => c.val))
+      if (distinct.size > 1) throw new Error(`THE 3-MAC SYNC CONFLICTS on ${rel}`)
+      const content = changed[0].val
+      for (const m of macs) {
+        const file = path.join(m.root, rel)
+        if (content === undefined) await rm(file, { force: true })
+        else {
+          await mkdir(path.dirname(file), { recursive: true })
+          await writeFile(file, content)
+        }
+      }
+      if (content === undefined) delete synced[rel]
+      else synced[rel] = content
+    }
+  }
+
+  it('P1: 3 Macs with Rank 0 offline: Rank 1 stamps at 5 min, sync delivers to Rank 2, Rank 2 writes nothing at 10 min; with Rank 0 & 1 offline, Rank 2 stamps at 10 min', async () => {
+    // Establish Pro (Rank 0, 09:00), Air (Rank 1, 09:10), Mini (Rank 2, 09:20).
+    at('09:10')
+    await make(air, 'AirInit')
+    await syncAndSee()
+    const mini = await makeThirdMac('mini')
+    await open(mini)
+    at('09:20')
+    await make(mini, 'MiniInit')
+    await syncThree([pro, air, mini])
+    await pump(pro)
+    await pump(air)
+    await pump(mini)
+
+    expect(sweepWaitMs(await countsOf(pro.root))).toBe(0)
+    expect(sweepWaitMs(await countsOf(air.root))).toBe(ID_WAIT_STEP_MS)
+    expect(sweepWaitMs(await countsOf(mini.root))).toBe(2 * ID_WAIT_STEP_MS)
+
+    // Pro (Rank 0) goes offline. Agent drops `doc.md` on Mini (Rank 2) and AutoSync pushes to Air (Rank 1).
+    await quit(pro)
+    await writeFile(path.join(mini.root, 'doc.md'), X)
+    await syncThree([air, mini])
+    await pump(air)
+    await pump(mini)
+
+    // At 4m59s: neither Air nor Mini has written.
+    await vi.advanceTimersByTimeAsync(ID_WAIT_STEP_MS - 1000)
+    await pump(air)
+    await pump(mini)
+    expect(await read(air, 'doc.md')).toBe(X)
+    expect(await read(mini, 'doc.md')).toBe(X)
+
+    // At 5m00s: Air (Rank 1) stamps; Mini (Rank 2) STILL writes nothing.
+    await vi.advanceTimersByTimeAsync(1000)
+    await pump(air)
+    await pump(mini)
+    expect(await idIn(air, 'doc.md')).toBe('YAZ-103')
+    expect(await read(mini, 'doc.md')).toBe(X)
+
+    // AutoSync delivers YAZ-103 to Mini; Mini wakes at 10m and writes nothing.
+    await syncThree([air, mini])
+    await writesNothing(mini, async () => {
+      await pump(mini)
+      await vi.advanceTimersByTimeAsync(2 * ID_WAIT_STEP_MS)
+      await pump(mini)
+    })
+    expect(await idIn(mini, 'doc.md')).toBe('YAZ-103')
+
+    // Now Air (Rank 1) ALSO goes offline -> Mini (Rank 2) stamps at 10 min.
+    await quit(air)
+    await writeFile(path.join(mini.root, 'solo.md'), X)
+    await pump(mini)
+    await vi.advanceTimersByTimeAsync(2 * ID_WAIT_STEP_MS - 1000)
+    await pump(mini)
+    expect(await read(mini, 'solo.md')).toBe(X)
+    await vi.advanceTimersByTimeAsync(1000)
+    await pump(mini)
+    expect(await idIn(mini, 'solo.md')).toBe('YAZ-104')
+    _evict(mini.root)
+  })
+
+  it('P2: two brand-new unranked Macs get distinct deterministic wait deadlines and sync without colliding', async () => {
+    const mini = await makeThirdMac('mini-unranked')
+    await open(mini)
+    const [airWait, miniWait] = [sweepWaitMs(await countsOf(air.root)), sweepWaitMs(await countsOf(mini.root))]
+    expect(airWait).toBeGreaterThanOrEqual(ID_WAIT_STEP_MS)
+    expect(miniWait).toBeGreaterThanOrEqual(ID_WAIT_STEP_MS)
+    expect(airWait).not.toBe(miniWait)
+
+    await quit(pro)
+    await writeFile(path.join(mini.root, 'u.md'), X)
+    await syncThree([air, mini])
+    await pump(air)
+    await pump(mini)
+    const [firstMacObj, secondMacObj, firstWait, secondWait] = airWait < miniWait ? [air, mini, airWait, miniWait] : [mini, air, miniWait, airWait]
+    await vi.advanceTimersByTimeAsync(firstWait)
+    await pump(firstMacObj)
+    await pump(secondMacObj)
+    expect(await idIn(firstMacObj, 'u.md')).toBe('YAZ-101')
+    expect(await read(secondMacObj, 'u.md')).toBe(X)
+    await syncThree([air, mini])
+    await writesNothing(secondMacObj, async () => {
+      await pump(secondMacObj)
+      await vi.advanceTimersByTimeAsync(secondWait)
+      await pump(secondMacObj)
+    })
+    _evict(mini.root)
+  })
+
+  it('P3: mid-wait rank increase extends dueAt without dropping the queued file', async () => {
+    // Air starts as Rank 1 (5 min).
+    at('09:10')
+    await make(air, 'AirSeed')
+    await syncAndSee()
+    await quit(pro)
+    await write(air, 'delayed.md', X)
+    await later(2 * MINUTE)
+    // An older Mac's count file syncs in mid-wait, pushing Air from Rank 1 (5m) to Rank 2 (10m).
+    await writeFile(
+      path.join(air.root, VAULT_CONFIG_DIR, COUNT_DIR, '000000000000.json'),
+      JSON.stringify({ name: 'Older', since: '2026-10-08T00:00:00.000Z', last: 100, made: [] }),
+    )
+    expect(sweepWaitMs(await countsOf(air.root))).toBe(2 * ID_WAIT_STEP_MS)
+    // At 5m (old Rank 1 deadline): Air must NOT stamp yet, and must NOT drop the file.
+    await later(3 * MINUTE)
+    expect(await read(air, 'delayed.md')).toBe(X)
+    // At 10m (new Rank 2 deadline): Air stamps cleanly.
+    await later(5 * MINUTE)
+    expect(await idIn(air, 'delayed.md')).toBe('YAZ-102')
+  })
+
+  it('P13a: sleep-wake grace guard (notifyIndexWake) defers queued files so sync delivers the ID before a waking laptop stamps', async () => {
+    at('09:10')
+    await make(air, 'AirSeed')
+    await syncAndSee()
+    await quit(pro)
+    await write(air, 'nap.md', X)
+    // Laptop sleeps 1 minute into Air's 5-minute wait and wakes 2 hours later.
+    await later(MINUTE)
+    vi.setSystemTime(Date.now() + 2 * 60 * MINUTE)
+    notifyIndexWake()
+    // Immediately after wake (and 4m59s later): Air does NOT stamp stale local file.
+    await writesNothing(air, async () => {
+      await vi.advanceTimersByTimeAsync(ID_WAIT_STEP_MS - 1000)
+      await pump(air)
+    })
+    // Sync delivers the ID another Mac stamped while Air slept -> Air writes nothing even after grace ends.
+    await writeFile(path.join(air.root, 'nap.md'), '---\nid: YAZ-555\n---\nfrom an agent\n')
+    await writesNothing(air, async () => {
+      await pump(air)
+      await later(2 * ID_WAIT_STEP_MS)
+    })
+    expect(await idIn(air, 'nap.md')).toBe('YAZ-555')
+  })
+
+  it('P13b: wall-clock sleep jump fallback defers stamping when timer wakes >30s past expected fire time', async () => {
+    at('09:10')
+    await make(air, 'AirSeed')
+    await syncAndSee()
+    await quit(pro)
+    await write(air, 'jump.md', X)
+    // Advance system clock by 2 hours WITHOUT calling notifyIndexWake, then trigger the armed 5m timer.
+    vi.setSystemTime(Date.now() + 2 * 60 * MINUTE)
+    await vi.advanceTimersByTimeAsync(ID_WAIT_STEP_MS)
+    await pump(air)
+    // Timer detected >30s wall-clock overrun and deferred by ID_WAIT_STEP_MS instead of stamping immediately.
+    expect(await read(air, 'jump.md')).toBe(X)
+    // After the fresh 5m grace window passes with no incoming sync, Air stamps cleanly.
+    await later(ID_WAIT_STEP_MS)
+    expect(await idIn(air, 'jump.md')).toBe('YAZ-102')
+  })
+
+  it('P4: non-rank-0 Mac settles a duplicate card across pages cleanly without cardWaits <-> waits ping-pong', async () => {
+    at('09:10')
+    await make(air, 'AirSeed')
+    await syncAndSee()
+    const cardPage = '---\nid: YAZ-50\n---\n```card\nFront\n---\nBack\n```\n<!-- card: YAZ-51 -->\n'
+    await write(pro, 'card-a.md', cardPage)
+    await syncAndSee()
+    await quit(pro)
+    // Paste same card into card-b.md on Air (Rank 1).
+    await write(air, 'card-b.md', '---\nid: YAZ-52\n---\n```card\nFront\n---\nBack\n```\n<!-- card: YAZ-51 -->\n')
+    // After 60s CARD_MOVE_WAIT_MS: Air moves card-b.md to its 5m rank wait without stamping yet.
+    await later(CARD_MOVE_WAIT_MS)
+    expect(await read(air, 'card-b.md')).toContain('<!-- card: YAZ-51 -->')
+    // After Air's 5m rank wait: card-b.md settles with a fresh card ID (no endless ping-pong).
+    await later(ID_WAIT_STEP_MS)
+    expect(await read(air, 'card-b.md')).not.toContain('<!-- card: YAZ-51 -->')
+    expect(await read(air, 'card-b.md')).toMatch(/<!-- card: YAZ-\d+ -->/)
+    expect(await read(air, 'card-a.md')).toContain('<!-- card: YAZ-51 -->')
+  })
+
+  it('P14 & P15 (W1 & W2): non-rank-0 Mac skips moveOnce marker writes and does not race on restoreFolderId; Rank 0 skips .DS_Store-only zombie folders', async () => {
+    // W1: remove once marker on Air (Rank 1) and verify Air does not write it in background sweeps.
+    at('09:10')
+    await make(air, 'AirSeed')
+    await syncAndSee()
+    await rm(path.join(air.root, CARD_TITLES_MOVED), { force: true })
+    await write(air, 'plain.md', '---\nid: YAZ-60\n---\nhello\n')
+    await expect(read(air, CARD_TITLES_MOVED)).rejects.toThrow()
+
+    // W2: Rank 0 does not resurrect .folder.md in an empty folder (git unlink-before-rmdir race, YAZ-6841)
+    // or a folder containing only .DS_Store.
+    const emptyDir = await makeFolder(pro, 'Emptying')
+    await rm(path.join(pro.root, emptyDir.page))
+    await rm(path.join(pro.root, 'Emptying', FOLDER_SETTINGS_FILE))
+    await pump(pro)
+    expect(await has(pro, `Emptying/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+
+    const clients = await makeFolder(pro, 'Clients')
+    await rm(path.join(pro.root, clients.page))
+    await writeFile(path.join(pro.root, 'Clients', '.DS_Store'), 'junk')
+    await rm(path.join(pro.root, 'Clients', FOLDER_SETTINGS_FILE))
+    await pump(pro)
+    expect(await has(pro, `Clients/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+
+    // W2: Rank 0 does not restore .folder.md inside a nested vault (idsOwnedBy guard).
+    await mkdir(path.join(pro.root, 'Nested', VAULT_CONFIG_DIR), { recursive: true })
+    await writeFile(path.join(pro.root, 'Nested', VAULT_CONFIG_DIR, IDS_FILE), JSON.stringify({ enabled: false }))
+    await mkdir(path.join(pro.root, 'Nested', 'Sub'), { recursive: true })
+    await writeFile(path.join(pro.root, 'Nested', 'Sub', 'note.md'), '# Note\n')
+    await restoreFolderId(pro.root, path.join(pro.root, 'Nested', 'Sub', FOLDER_SETTINGS_FILE), 'YAZ-999')
+    expect(await has(pro, `Nested/Sub/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+
+    // W2: Rank 1 (Air) does not immediately resurrect a deleted .folder.md.
+    const docs = await makeFolder(pro, 'Docs')
+    await syncAndSee()
+    await quit(pro)
+    await rm(path.join(air.root, 'Docs', FOLDER_SETTINGS_FILE))
+    await pump(air)
+    expect(await has(air, `Docs/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+    expect(docs.id).toBeTruthy()
   })
 })

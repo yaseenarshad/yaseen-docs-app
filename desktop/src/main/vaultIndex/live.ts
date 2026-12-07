@@ -4,13 +4,14 @@ import { FOLDER_SETTINGS_FILE, isFolderSettingsPath, type IdGroup, type IdsState
 import { boardIdOf, formerBoardIdsOf } from '@shared/drawingAssets'
 import { isFiniteNumber, isRecord } from '@shared/guards'
 import { isDrawing } from '@shared/fileKind'
+import { isSyncConflictCopy, plainConflictRecord } from '@shared/syncConflict'
 import { readBoardHead } from '../fs/boardHead'
 import { BridgeFailure, fsCall, isMarkdown, requireAbsPath } from '../fs/fsUtils'
 import { subscribe } from '../fs/watchers'
 import { writeConfig } from '../vaultConfig'
 import { checkLine, fixNotice, type ClashFix } from './clash'
 import { see } from './diary'
-import { CARD_MOVE_WAIT_MS, ID_WAIT_MS, restoreFolderId, sweepIds, type SweepResult } from './idSweep'
+import { CARD_MOVE_WAIT_MS, ID_WAIT_STEP_MS, restoreFolderId, sweepIds, type SweepResult, type WaitEntry } from './idSweep'
 import { loadIndexCache, schedulePersist } from './cache'
 import { changeIds, highestFrom, highestNumber, seenFrom, vaultIds } from './mint'
 import { reconcile, SCAN_CONCURRENCY, type ColdStartDiff } from './reconcile'
@@ -30,12 +31,18 @@ interface Entry {
   dirs: string[]
   /** Whether the vault said yes to IDs when last asked (YAZ-2523 🔒 V4): a yes that arrives later starts the pass. */
   ids: boolean
-  /** Each file this Mac left for the vault's first Mac to number, with the time it first left it (YAZ-2677 R31). Gone with the entry: a restart starts the wait again (S66). */
-  waits: Map<string, number>
+  /** Each file this Mac left for lower-ranked Macs, with first-deferred time and rank deadline (YAZ-2677 R31, YAZ-6828). Gone with the entry: a restart starts the wait again (S66). */
+  waits: Map<string, WaitEntry>
   /** Each page that took a card ID another page still holds, keyed `<path>\n<id>`, with the time first seen (YAZ-4960 `SweepOptions.cardWaits`). Gone with the entry. */
   cardWaits: Map<string, number>
   /** The ONE timer of this vault that sweeps the files in `waits` and `cardWaits` again when their wait is over (R34). */
   wait?: NodeJS.Timeout
+  /** Target wall-clock timestamp (ms) of the currently armed `wait` timer. */
+  waitAt?: number
+  /** Wall-clock time (ms) when `wait` was armed, paired with `waitDelay` to detect OS sleep/clock jumps (YAZ-6828). */
+  waitSetAt?: number
+  /** Delay (ms) passed to `setTimeout` when `wait` was armed. */
+  waitDelay?: number
   /** Each ID two Macs gave that two pages still hold, and the path of the page that keeps it (YAZ-2677 S46): the index hands the ID out for that page only. */
   kept: Map<string, string>
   /** Each board's ID as its head holds it (YAZ-3943 4C), by path; a board with no ID is not here. Never cached: the build reads the heads again. */
@@ -86,6 +93,8 @@ interface RecentNonIdGroup {
 }
 
 const DEFAULT_IDLE_MS = 10 * 60 * 1000
+/** Wall-clock overrun past a wait timer's expected fire time that signals OS sleep or clock jump (YAZ-6828). */
+const WAKE_JUMP_THRESHOLD_MS = 30 * 1000
 /** Window within which an unlink+add (or add+unlink) pair counts as an external rename (YAZ-6438). */
 const EXTERNAL_RENAME_WINDOW_MS = 5_000
 /** Maximum entries kept in each recent unlink/add map per live index. */
@@ -122,7 +131,7 @@ function recordNonId(map: Map<string, RecentNonIdGroup>, key: string, filePath: 
 }
 
 function matchAddedPage(root: string, entry: Entry, record: IndexRecord, now: number): void {
-  if (isFolderSettingsPath(record.path)) return
+  if (isFolderSettingsPath(record.path) || isSyncConflictCopy(record.path)) return
   if (record.id !== undefined) {
     const key = canonicalPageId(record.id)
     pruneRecent(entry.recentPageUnlinksById, now)
@@ -153,7 +162,7 @@ function matchAddedPage(root: string, entry: Entry, record: IndexRecord, now: nu
 }
 
 function matchUnlinkedPage(root: string, entry: Entry, prev: IndexRecord, now: number): void {
-  if (isFolderSettingsPath(prev.path)) return
+  if (isFolderSettingsPath(prev.path) || isSyncConflictCopy(prev.path)) return
   if (prev.id !== undefined) {
     const key = canonicalPageId(prev.id)
     pruneRecent(entry.recentPageAdds, now)
@@ -188,6 +197,7 @@ function matchUnlinkedPage(root: string, entry: Entry, prev: IndexRecord, now: n
 }
 
 function matchAddedBoard(root: string, entry: Entry, file: string, id: string, now: number): void {
+  if (isSyncConflictCopy(file)) return
   const key = canonicalPageId(id)
   pruneRecent(entry.recentBoardUnlinks, now)
   const unlinked = entry.recentBoardUnlinks.get(key)
@@ -200,6 +210,7 @@ function matchAddedBoard(root: string, entry: Entry, file: string, id: string, n
 }
 
 function matchUnlinkedBoard(root: string, entry: Entry, file: string, id: string, now: number): void {
+  if (isSyncConflictCopy(file)) return
   const key = canonicalPageId(id)
   entry.recentBoardAdds.delete(file)
   pruneRecent(entry.recentBoardAdds, now)
@@ -346,6 +357,13 @@ async function boardIdsAt(boards: readonly string[]): Promise<BoardIds[]> {
 
 /** The board at `file` as its head says now; the windows hear of a change of its ID (`onBoardIds`). */
 async function readBoard(root: string, entry: Entry, file: string, isAdd = false): Promise<void> {
+  if (isSyncConflictCopy(file)) {
+    if (entry.boards.delete(file)) {
+      entry.version++
+      boardsChanged?.(root)
+    }
+    return
+  }
   const prevId = entry.boards.get(file)
   const ids = await boardIdAt(file)
   const { id } = ids
@@ -377,6 +395,7 @@ export function onBoardIds(listener: ((root: string) => void) | undefined): void
 async function boardKeepers(entry: Entry): Promise<Map<string, string>> {
   const holders = new Map<string, string[]>()
   for (const [p, id] of entry.boards) {
+    if (isSyncConflictCopy(p)) continue
     const paths = holders.get(id)
     if (paths === undefined) holders.set(id, [p])
     else paths.push(p)
@@ -398,12 +417,13 @@ async function oldestBoard(paths: readonly string[]): Promise<string> {
 export async function boardIdKeeper(root: string, id: string): Promise<string | undefined> {
   const entry = entries.get(root)
   if (entry === undefined) return undefined
-  const paths = [...entry.boards].flatMap(([p, held]) => (held === id ? [p] : []))
+  const paths = [...entry.boards].flatMap(([p, held]) => (held === id && !isSyncConflictCopy(p) ? [p] : []))
   return paths.length <= 1 ? paths[0] : oldestBoard(paths)
 }
 
 /** The ID a save just gave the board at `file` (YAZ-3943 4C), taken by each live index AT ONCE: the watcher's echo comes later. */
 export function indexBoard(file: string, id: string): void {
+  if (isSyncConflictCopy(file)) return
   for (const [root, entry] of entries) {
     if (!inside(root, file) || entry.boards.get(file) === id) continue
     entry.boards.set(file, id)
@@ -459,11 +479,23 @@ function sweep(
   dirs: readonly string[] = [],
   over: readonly string[] = [],
   cardOver?: ReadonlySet<string>,
+  firedAt?: number,
 ): Promise<void> {
   if (isTransientReadOnlyRoot?.(root)) return Promise.resolve()
   return sweepIds(root, entry.records, among, knew, dirs, { waits: entry.waits, indexed: () => Promise.all([...entry.inFlight]), cardWaits: entry.cardWaits, ...(cardOver !== undefined && { cardOver }) }).then((result) => {
-    // `over` are the files whose wait was over when this sweep started: whatever it did, they wait no more, so the timer never runs for one file two times.
-    for (const file of over) entry.waits.delete(file)
+    // Delete only entries whose deadline was already reached at `firedAt`: if a newly-synced count file increased
+    // this Mac's rank mid-wait, `sweepIds` pushed `dueAt > firedAt` and the file stays queued cleanly (YAZ-6828).
+    if (firedAt !== undefined) {
+      for (const file of over) {
+        const wait = entry.waits.get(file)
+        if (wait !== undefined && wait.dueAt <= firedAt) entry.waits.delete(file)
+      }
+      if (cardOver !== undefined) {
+        for (const key of cardOver) {
+          if (!entry.waits.has(cardWaitFile(key))) entry.cardWaits.delete(key)
+        }
+      }
+    }
     armWait(root, entry)
     report(root, entry, result, true)
   })
@@ -483,27 +515,85 @@ function report(root: string, entry: Entry, { fixes, kept }: SweepResult, notice
   if (fixes.length > 0) fixed?.(root, fixes, notice ? fixNotice(fixes) : null)
 }
 
+/** Extracts the file path prefix from a `cardWaits` key (`<path>\n<id>`). */
+const cardWaitFile = (key: string): string => key.slice(0, key.indexOf('\n'))
+
+function clearWaitTimer(entry: Entry): void {
+  if (entry.wait !== undefined) {
+    clearTimeout(entry.wait)
+    entry.wait = undefined
+  }
+  entry.waitAt = undefined
+  entry.waitSetAt = undefined
+  entry.waitDelay = undefined
+}
+
+/** Shifts all queued background ID waits forward on wake so Wi-Fi and sync pull before stamping (YAZ-6828). */
+function deferWaitsForWake(root: string, entry: Entry, now: number): void {
+  if (entry.waits.size === 0) return
+  const floor = now + ID_WAIT_STEP_MS
+  for (const [file, wait] of entry.waits) {
+    entry.waits.set(file, { since: Math.max(wait.since, now), dueAt: Math.max(wait.dueAt, floor) })
+  }
+  clearWaitTimer(entry)
+  armWait(root, entry)
+}
+
+/** Called from Electron's `powerMonitor.on('resume')` (and tests) so a waking Mac never stamps stale pre-sleep files immediately (YAZ-6828). */
+export function notifyIndexWake(now = Date.now()): void {
+  for (const [root, entry] of entries) deferWaitsForWake(root, entry, now)
+}
+
 /**
- * The vault's one timer (R34): set for the file that has waited longest, and only while a file
- * waits and the index of the vault is held. It sweeps the files whose wait is over — each is given
- * its number if it still needs one — and is set again for the next. There is no timer for a file.
+ * The vault's one timer (R34, updated for N-Mac deadlines & sleep-wake guard in YAZ-6828): set for the earliest due
+ * file in `waits` or `cardWaits`, re-armed only if an earlier deadline arrives, and cleared when the index goes.
  */
 function armWait(root: string, entry: Entry): void {
-  if (entry.wait !== undefined || (entry.waits.size === 0 && entry.cardWaits.size === 0) || entries.get(root) !== entry) return
+  if (entries.get(root) !== entry) return
+  if (entry.waits.size === 0 && entry.cardWaits.size === 0) {
+    clearWaitTimer(entry)
+    return
+  }
   let first = Infinity
-  for (const since of entry.waits.values()) first = Math.min(first, since + ID_WAIT_MS)
-  for (const since of entry.cardWaits.values()) first = Math.min(first, since + CARD_MOVE_WAIT_MS)
+  for (const { dueAt } of entry.waits.values()) first = Math.min(first, dueAt)
+  for (const [key, since] of entry.cardWaits) {
+    if (entry.waits.has(cardWaitFile(key))) continue
+    first = Math.min(first, since + CARD_MOVE_WAIT_MS)
+  }
+  if (first === Infinity) {
+    clearWaitTimer(entry)
+    return
+  }
+  if (entry.wait !== undefined && entry.waitAt !== undefined && entry.waitAt <= first) return
+  clearWaitTimer(entry)
+  const setAt = Date.now()
+  const delay = Math.max(0, first - setAt)
+  entry.waitAt = first
+  entry.waitSetAt = setAt
+  entry.waitDelay = delay
   entry.wait = setTimeout(() => {
+    const expectedAt = (entry.waitSetAt ?? setAt) + (entry.waitDelay ?? delay)
     entry.wait = undefined
-    const due = [...entry.waits].filter(([, since]) => Date.now() - since >= ID_WAIT_MS).map(([file]) => file)
-    // A card ID on two pages whose wait is over (YAZ-4960): out of the map before the pass, so it never fires again for one key.
-    const cardOver = new Set([...entry.cardWaits].filter(([, since]) => Date.now() - since >= CARD_MOVE_WAIT_MS).map(([key]) => key))
-    for (const key of cardOver) entry.cardWaits.delete(key)
-    const files = new Set([...due, ...[...cardOver].map((key) => key.slice(0, key.indexOf('\n')))])
+    entry.waitAt = undefined
+    entry.waitSetAt = undefined
+    entry.waitDelay = undefined
+    const firedAt = Date.now()
+    // Wall-clock sleep/NTP jump fallback: if the timer woke far past its scheduled time, give sync a fresh grace window.
+    if (entry.waits.size > 0 && firedAt - expectedAt > WAKE_JUMP_THRESHOLD_MS) {
+      deferWaitsForWake(root, entry, firedAt)
+      return
+    }
+    const due = [...entry.waits].filter(([, wait]) => firedAt >= wait.dueAt).map(([file]) => file)
+    const cardOver = new Set(
+      [...entry.cardWaits]
+        .filter(([key, since]) => !entry.waits.has(cardWaitFile(key)) && firedAt - since >= CARD_MOVE_WAIT_MS)
+        .map(([key]) => key),
+    )
+    const files = new Set([...due, ...[...cardOver].map(cardWaitFile)])
     const among = [...files].flatMap((file) => entry.records.get(file) ?? [])
     const dirs = due.filter((file) => isFolderSettingsPath(file) && !entry.records.has(file)).map((file) => path.dirname(file))
-    void sweep(root, entry, among, (p) => entry.records.get(p)?.id, dirs, due, cardOver)
-  }, Math.max(0, first - Date.now()))
+    void sweep(root, entry, among, (p) => entry.records.get(p)?.id, dirs, due, cardOver, firedAt)
+  }, delay)
   entry.wait.unref()
 }
 
@@ -520,7 +610,7 @@ function armWait(root: string, entry: Entry): void {
  * with `letters` (YAZ-2677 R5): any other is another tool's, and a yes writes over it (R7).
  */
 function wouldWrite(records: ReadonlyMap<string, IndexRecord>, dirs: readonly string[], letters: readonly string[]): NonNullable<IndexResponse['ask']> {
-  const pages = [...records.values()].filter((r) => !isFolderSettingsPath(r.path) && r.kind !== 'card' && vaultPageId(r.id, letters) === undefined && r.frontmatterError === undefined)
+  const pages = [...records.values()].filter((r) => !isFolderSettingsPath(r.path) && !isSyncConflictCopy(r.path) && r.kind !== 'card' && vaultPageId(r.id, letters) === undefined && r.frontmatterError === undefined)
   const groups = idGroups(records.values())
   // The box offers to keep them (YAZ-4922 🔒 D2) when some group is not an ID of the vault yet: then a folder whose settings file holds a number ID keeps it too.
   const keeps = groups.some((group) => vaultPageId(numberId(group.letters, 1), letters) === undefined)
@@ -538,7 +628,7 @@ function wouldWrite(records: ReadonlyMap<string, IndexRecord>, dirs: readonly st
 /** The number IDs `records` hold, by their letters as written (YAZ-4922 D2): the biggest group first, then by letters. */
 function idGroups(records: Iterable<IndexRecord>): IdGroup[] {
   const counts = new Map<string, number>()
-  for (const { id } of records) if (isNumberId(id)) counts.set(id.slice(0, id.indexOf('-')), (counts.get(id.slice(0, id.indexOf('-'))) ?? 0) + 1)
+  for (const r of records) if (!isSyncConflictCopy(r.path) && isNumberId(r.id)) counts.set(r.id.slice(0, r.id.indexOf('-')), (counts.get(r.id.slice(0, r.id.indexOf('-'))) ?? 0) + 1)
   return [...counts].map(([letters, count]) => ({ letters, count })).sort((a, b) => b.count - a.count || (a.letters < b.letters ? -1 : 1))
 }
 
@@ -591,9 +681,10 @@ async function build(root: string): Promise<Entry> {
     // Reuse records the D2 stat sweep validates, rescan the rest. Any cache failure comes back
     // as a non-hit load and reconcile degrades to today's full scan.
     // In path order: between two boards with one ID and one `createdAt`, the first one keeps it (6B3).
-    boards.sort()
-    const [{ records, diff }, ids] = await Promise.all([reconcile(root, files, cached), boardIdsAt(boards)])
-    boards.forEach((file, i) => {
+    // Sync conflict copies of boards never own board IDs or formerIds (YAZ-6828).
+    const liveBoards = boards.filter((p) => !isSyncConflictCopy(p)).sort()
+    const [{ records, diff }, ids] = await Promise.all([reconcile(root, files, cached), boardIdsAt(liveBoards)])
+    liveBoards.forEach((file, i) => {
       if (ids[i]!.id !== undefined) entry.boards.set(file, ids[i]!.id!)
       learnFormer(entry, ids[i]!)
     })
@@ -608,7 +699,7 @@ async function build(root: string): Promise<Entry> {
     // unanswered, and so does one whose `ids.json` is not valid JSON: it is not written over. Each
     // other key of the file stays (YAZ-2677 R10), and an answer that arrived meanwhile stands.
     const ask = wouldWrite(own.records, own.dirs, letters)
-    if (answer === undefined && !isTransientReadOnlyRoot?.(root) && ask.pages === 0 && ask.folders === 0 && [...own.records.values()].some((r) => !isFolderSettingsPath(r.path) && vaultPageId(r.id, letters) !== undefined)) {
+    if (answer === undefined && !isTransientReadOnlyRoot?.(root) && ask.pages === 0 && ask.folders === 0 && [...own.records.values()].some((r) => !isFolderSettingsPath(r.path) && !isSyncConflictCopy(r.path) && vaultPageId(r.id, letters) !== undefined)) {
       let now: boolean | undefined
       answer = await saveIds(root, (config) => ((now = idsAnswer(config)) === undefined ? { ...config, enabled: true } : undefined)).then(
         () => now ?? true,
@@ -635,8 +726,7 @@ function evict(root: string): void {
   if (entry === undefined) return
   clearTimeout(entry.idle)
   // The wait goes with the index (YAZ-2677 R34): the next index of the vault starts it again (S66).
-  clearTimeout(entry.wait)
-  entry.wait = undefined
+  clearWaitTimer(entry)
   entry.waits.clear()
   entry.cardWaits.clear()
   entry.recentPageUnlinksById.clear()
@@ -685,7 +775,10 @@ export async function getIndex(root: string): Promise<IndexResponse> {
   const folders: IndexRecord[] = []
   const current = `${letters[0]}-`
   const kept = keptIds(entry, letters)
-  for (const r of sorted) (isFolderSettingsPath(r.path) ? folders : records).push(ids ? owned(r, letters, current, kept) : plain(r))
+  for (const r of sorted) {
+    const projected = isSyncConflictCopy(r.path) ? plainConflictRecord(r) : ids ? owned(r, letters, current, kept) : plain(r)
+    ;(isFolderSettingsPath(r.path) ? folders : records).push(projected)
+  }
   // `ask` goes out while the answer is not yes (YAZ-2677 🔒 D2): the box in Settings shows the counts for a vault that said no too,
   // and asks for the letters the vault's file already holds (S9).
   let response: IndexResponse
@@ -1023,6 +1116,7 @@ export async function checkDuplicates(root: unknown): Promise<string> {
   if (answer !== true) throw new BridgeFailure('BAD_REQUEST', 'this vault does not use IDs', { path: r })
   const holders = new Map<string, IndexRecord[]>()
   for (const record of entry.records.values()) {
+    if (isSyncConflictCopy(record.path)) continue
     const id = vaultPageId(record.id, letters)
     if (id !== undefined) holders.set(id, [...(holders.get(id) ?? []), record])
   }

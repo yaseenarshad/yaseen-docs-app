@@ -201,4 +201,19 @@ describe('vaultIndex external rename detection (YAZ-6438)', () => {
 
     expect(detected).toEqual([])
   })
+
+  it('ignores sync conflict copies so they never hijack tabs or favorites via external rename (YAZ-6828)', async () => {
+    await writeConfig(root, IDS_FILE, { enabled: true, letters: 'YAZ' })
+    const realPath = path.join(root, 'Note.md')
+    const conflictPath = path.join(root, 'Note (conflict Yasins-BIG-Macbook-Pro, 2026-12-07).md')
+    await writeFile(realPath, '---\nid: YAZ-10\n---\n\nBody\n')
+    await getIndex(root)
+
+    await writeFile(conflictPath, '---\nid: YAZ-10\n---\n\nBody\n')
+    emit(root, { type: 'unlink', path: realPath })
+    emit(root, addEv(conflictPath))
+    await getIndex(root)
+
+    expect(detected).toEqual([])
+  })
 })

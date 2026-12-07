@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { vaultPageId } from '@shared/pageId'
 import { TITLE_KEY, titleOf } from '@shared/pageName'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { isFolderSettingsPath, type IndexRecord } from '@shared/types'
 import { renameFile } from '../fs/rename'
 import { namedIds, saveDiary, type Book } from './diary'
@@ -150,6 +151,8 @@ export async function settleClash(pair: Pair, counts: Counts, makers: readonly M
   /** The files that name the old ID no more: the page itself, and each link file that was changed now or before. */
   const settled = new Set([mine.path])
   for (const [file] of meant) {
+    // Sync conflict copies are never mutated on disk (YAZ-6828), even if an older diary recorded them.
+    if (isSyncConflictCopy(file)) continue
     // A fix that a no stops here is safe: the page still holds the old ID, and a yes continues with the same number.
     if (!(await writes.gives())) return later
     // `links` is null for a file that is gone, cannot be read, or is being written: its link is then listed.
@@ -222,7 +225,7 @@ async function followName(page: IndexRecord, from: string, to: string): Promise<
 function leftLinks(pair: Pair, settled: ReadonlySet<string>): string[] {
   const left: IndexRecord[] = []
   for (const r of pair.records.values()) {
-    if (!settled.has(r.path) && namedIds(r).some((named) => vaultPageId(named, pair.letters) === pair.id)) left.push(r)
+    if (!isSyncConflictCopy(r.path) && !settled.has(r.path) && namedIds(r).some((named) => vaultPageId(named, pair.letters) === pair.id)) left.push(r)
   }
   return left.sort((a, b) => (a.path < b.path ? -1 : 1)).map((r) => r.title)
 }

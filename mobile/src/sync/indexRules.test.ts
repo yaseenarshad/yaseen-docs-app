@@ -119,4 +119,44 @@ describe('the stored index and the rules it was built by (YAZ-5309)', () => {
     await second.idle()
     second.stop()
   })
+
+  it('YAZ-6828: rules 8 projects sync conflict copies as plain inert records and rebuilds rules-7 indexes offline', async () => {
+    expect(INDEX_RULES).toBeGreaterThanOrEqual(8)
+    const conflictPath = 'p (conflict Mac-B, 2026-12-07).md'
+    const s = await syncSetup({
+      'p.md': '---\nid: YAZ-1\ntitle: Real\n---\n```card\nQ\n---\nA\n```\n<!-- card: YAZ-2 -->\n',
+      [conflictPath]: '---\nid: YAZ-1\ntitle: Real\naliases: [Alias]\n---\nSee [[YAZ-1]]\n```card\nQ\n---\nA\n```\n<!-- card: YAZ-2 -->\n',
+    })
+    const clock = fakeClock()
+    const make = () =>
+      createSyncEngine({ store: s.store, tokens: s.tokens, clock, yieldToUi: async () => {}, makeRemote: (v, tok) => githubRemote(githubClient(tok, { fetch: s.github.fetch, now: clock.now }), v.repo, v.branch) })
+    const first = make()
+    await first.open(ROW)
+    await first.idle()
+    first.stop()
+    const saved = (await s.store.getState<PhoneIndex>(VAULT, INDEX_STATE))!
+    expect(saved.rules).toBe(INDEX_RULES)
+    expect(saved.records['p.md'].id).toBe('YAZ-1')
+    expect(saved.records['p.md'].cards).toHaveLength(1)
+    expect(saved.records[conflictPath].id).toBeUndefined()
+    expect(saved.records[conflictPath].cards).toBeUndefined()
+    expect(saved.records[conflictPath].aliases).toEqual([])
+    expect(saved.records[conflictPath].links).toEqual([])
+    expect(saved.records[conflictPath].title).toBe('p (conflict Mac-B, 2026-12-07)')
+
+    // Simulate a rules-7 cached index that still held id/cards on the conflict copy -> rebuilds offline to plain.
+    await s.store.setState(VAULT, INDEX_STATE, {
+      ...saved,
+      rules: 7,
+      records: { ...saved.records, [conflictPath]: { ...saved.records[conflictPath], id: 'YAZ-1', cards: saved.records['p.md'].cards } },
+    } satisfies PhoneIndex)
+    s.github.offline = true
+    const second = make()
+    await second.open(ROW)
+    expect(second.index()!.rules).toBe(INDEX_RULES)
+    expect(second.index()!.records[conflictPath].id).toBeUndefined()
+    expect(second.index()!.records[conflictPath].cards).toBeUndefined()
+    await second.idle()
+    second.stop()
+  })
 })

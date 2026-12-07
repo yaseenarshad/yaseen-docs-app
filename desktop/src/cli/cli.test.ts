@@ -1607,4 +1607,48 @@ describe('YAZ-6151: card lifecycle and board CLI wiring', () => {
     expect(res.code).toBe(0)
     expect(res.out).toContain('cards are off for this vault')
   })
+
+  it('ignores sync conflict copies in due, card next, links, and mentions, and refuses id on them (YAZ-6828)', async () => {
+    const conflictName = 'deck (conflict Mac-B, 2026-12-07).md'
+    const targetConflictName = 'target (conflict Mac-B, 2026-12-07).md'
+    const conflictContent = '---\nid: YAZ-1\n---\nSee [[YAZ-2]].\n```card\nStale\n---\nCopy\n```\n<!-- card: YAZ-9, title "Stale copy" -->\n'
+    const root = await vault('conflict-cli', {
+      [targetConflictName]: '---\nid: YAZ-2\ntitle: Stale Target\n---\n# Stale\n',
+      'target.md': '---\nid: YAZ-2\ntitle: Target\n---\n# Target\n',
+      [conflictName]: conflictContent,
+      'deck.md': '---\nid: YAZ-1\ntitle: Deck\n---\nSee [[YAZ-2]].\n```card\nReal\n---\nCard\n```\n<!-- card: YAZ-9, title "Real card" -->\n',
+    })
+    const conflictPath = path.join(root, conflictName)
+    const deckPath = path.join(root, 'deck.md')
+    const targetPath = path.join(root, 'target.md')
+
+    // due lists only the real card (never duplicates from the conflict copy).
+    const dueRes = await run(['due', root, '--json'])
+    expect(dueRes.code).toBe(0)
+    const dueCards = JSON.parse(dueRes.out) as Array<{ id: string; page: string }>
+    expect(dueCards.map((c) => [c.id, c.page])).toEqual([['YAZ-9', deckPath]])
+
+    // card next targets deck.md and leaves the conflict copy untouched.
+    const nextRes = await run(['card', 'next', 'YAZ-9', root, '--json'])
+    expect(nextRes.code).toBe(0)
+    expect(JSON.parse(nextRes.out)).toEqual({ id: 'YAZ-9', page: deckPath, next: true })
+    expect(await readFile(conflictPath, 'utf8')).toBe(conflictContent)
+
+    // mentions of target.md only include deck.md, never the conflict copy.
+    const mentionsRes = await run(['mentions', targetPath, '--json'])
+    expect(mentionsRes.code).toBe(0)
+    const mentionPaths = (JSON.parse(mentionsRes.out) as Array<{ path: string }>).map((m) => m.path)
+    expect(mentionPaths).toEqual(['deck.md'])
+
+    // links from deck.md resolves YAZ-2 to target.md, never the conflict copy.
+    const linksRes = await run(['links', deckPath, '--json'])
+    expect(linksRes.code).toBe(0)
+    expect(JSON.parse(linksRes.out).links).toEqual([{ id: 'YAZ-2', kind: 'page', title: 'Target', path: 'target.md' }])
+
+    // `yaseendocs id` refuses sync conflict copies and leaves their bytes untouched.
+    const idRes = await run(['id', conflictPath])
+    expect(idRes.code).toBe(1)
+    expect(idRes.err).toMatch(/sync conflict copy/i)
+    expect(await readFile(conflictPath, 'utf8')).toBe(conflictContent)
+  })
 })

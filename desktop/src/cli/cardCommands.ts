@@ -33,6 +33,7 @@ import { splitFrontmatter } from '@shared/frontmatter'
 import { withLf } from '@shared/lineEnds'
 import { canonicalPageId, isNumberId } from '@shared/pageId'
 import { keyFold } from '@shared/propertyKeys'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { isFolderSettingsPath, type IndexRecord } from '@shared/types'
 import { createFile } from '../main/fs/create'
 import { readFile, writeFile } from '../main/fs/file'
@@ -92,7 +93,7 @@ async function findCardInVault(id: string, from: string): Promise<{ root: string
   const root = await cardVault(from, from)
   const files: string[] = []
   await walk(root, files)
-  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file)))).values()].sort(byPath)
+  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file) && !isSyncConflictCopy(file)))).values()].sort(byPath)
   const record = records.find((r) => r.cards?.some((card) => card.id === id))
   if (record === undefined) throw new Error(`no card ${id} in ${root}`)
   return { root, record }

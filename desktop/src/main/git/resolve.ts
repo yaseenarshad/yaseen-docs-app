@@ -9,14 +9,19 @@ import { uniteInlineDrawings } from '@shared/inlineDrawingMerge'
 import { mergeConfigFile } from '@shared/configMerge'
 import { mergeLinesApart } from '@shared/lineMerge'
 import { parseFrontmatter, splitFrontmatter } from '@shared/frontmatter'
+import { lettersOwn, pageIdNumber } from '@shared/pageId'
+import { planPageIdMerge } from '@shared/pageIdMerge'
 import { titleOf } from '@shared/pageName'
 import { isBoard, isDiagram, isDrawing, isMarkdown } from '@shared/fileKind'
 import { mergePeopleFile, PEOPLE_FILE } from '@shared/people'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { VAULT_CONFIG_DIR, type GithubSyncMerge } from '@shared/types'
 import { FAVORITES_FILE, FAVORITES_WORKSPACE_FILE, mergeFavoritesFile } from '../favorites'
 import { ICONS_FILE, mergeIconsFile } from '@shared/vaultIcons'
 import { atomicWrite } from '../fs/fsUtils'
 import { mergeSharesFile, SHARES_FILE } from '../share/shareLinks'
+import { vaultIds } from '../vaultIndex/mint'
+import { idsOwnedBy, walk } from '../vaultIndex/scan'
 import { git, zList } from './exec'
 import { FRIENDS_LIST } from './friendsListRule'
 
@@ -248,6 +253,74 @@ async function nextStep(bin: string, root: string, authors: string, parked: Map<
   return zList(await git(bin, root, ['ls-files', '-z', '--unmerged'])).length > 0 ? 'again' : 'failed'
 }
 
+/** One-time vault migration marker in `.yaseendocs/once/<name>.json` (YAZ-6828 W1). */
+const isOnceMarker = (rel: string): boolean => {
+  const prefix = `${VAULT_CONFIG_DIR}/once/`
+  if (!rel.startsWith(prefix) || !rel.endsWith('.json')) return false
+  const name = rel.slice(prefix.length)
+  return name.length > '.json'.length && !name.includes('/')
+}
+
+/**
+ * Checks whether any other Markdown file in `root` (in the paused working tree OR in un-replayed local commits at
+ * `ORIG_HEAD`, YAZ-6840) references `droppedId` (in current or former vault letters), so W3 `planPageIdMerge` never
+ * silently breaks an offline link created before sync. Fails closed (returns true) if walking, reading, or git lookup fails.
+ */
+async function anyVaultFileMentionsId(
+  bin: string,
+  root: string,
+  rel: string,
+  selfAbs: string,
+  droppedId: string,
+  letters: readonly string[],
+): Promise<boolean> {
+  const num = pageIdNumber(droppedId)
+  const spellings =
+    num === undefined
+      ? [droppedId]
+      : [...new Set([droppedId, ...lettersOwn(letters).map((prefix) => `${prefix}-${num}`)])]
+  const escaped = spellings.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const pattern = new RegExp(`(?<![0-9A-Za-z_-])(?:${escaped.join('|')})(?![0-9A-Za-z_-])`, 'i')
+  const files: string[] = []
+  try {
+    await walk(root, files)
+  } catch {
+    return true
+  }
+  const candidates = files.filter((file) => file !== selfAbs && !isSyncConflictCopy(file))
+  const BATCH = 16
+  for (let i = 0; i < candidates.length; i += BATCH) {
+    const chunk = candidates.slice(i, i + BATCH)
+    const hits = await Promise.all(
+      chunk.map((file) =>
+        readFile(file, 'utf8').then(
+          (text) => pattern.test(text),
+          () => true,
+        ),
+      ),
+    )
+    if (hits.some(Boolean)) return true
+  }
+  // Check un-replayed local commits in ORIG_HEAD so a link written in Commit 2 is still visible while rebasing Commit 1.
+  const grepArgs = ['grep', '-I', '-F', '-i', '-l', '-z', ...spellings.flatMap((s) => ['-e', s]), 'ORIG_HEAD', '--', ':(icase)*.md', ':(icase)*.markdown']
+  const grepped = await git(bin, root, grepArgs).catch(() => null)
+  if (grepped === null || (grepped.code !== 0 && grepped.code !== 1)) return true
+  if (grepped.code === 0) {
+    const prefix = 'ORIG_HEAD:'
+    const matchedRels = grepped.stdout
+      .split('\0')
+      .filter((entry) => entry !== '')
+      .map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry))
+      .filter((entry) => entry !== rel && !isSyncConflictCopy(entry))
+    for (const matchRel of matchedRels) {
+      const shown = await git(bin, root, ['show', `ORIG_HEAD:${matchRel}`]).catch(() => null)
+      if (shown === null || shown.code !== 0) return true
+      if (pattern.test(shown.stdout)) return true
+    }
+  }
+  return false
+}
+
 /** Settles one conflicted file on disk; null when it cannot be. */
 async function settle(bin: string, root: string, rel: string, copies: Map<string, string>, author: () => Promise<string>): Promise<Settled | null> {
   const stages = await stagesOf(bin, root, rel)
@@ -256,6 +329,13 @@ async function settle(bin: string, root: string, rel: string, copies: Map<string
   // YAZ-5083 round 5: the friends list file has one writer (the phone, by GitHub's API): GitHub's side wins, always.
   // No merge, no copy, nothing to tell anyone.
   if (rel === FRIENDS_LIST) {
+    if (theirs === null) await rm(abs(root, rel), { force: true })
+    else await atomicWrite(abs(root, rel), theirs)
+    return { staged: [rel], report: null }
+  }
+  // YAZ-6828 W1: one-time migration markers (`.yaseendocs/once/*.json`) only record a completion timestamp;
+  // keep GitHub's version (including deletion when `theirs === null`) so concurrent marker writes never abort built-in sync.
+  if (isOnceMarker(rel)) {
     if (theirs === null) await rm(abs(root, rel), { force: true })
     else await atomicWrite(abs(root, rel), theirs)
     return { staged: [rel], report: null }
@@ -277,7 +357,20 @@ async function settle(bin: string, root: string, rel: string, copies: Map<string
       // YAZ-5089 (decision 5 on YAZ-5055): a card answered or marked on both sides is no clash. Each side takes the union
       // of the card's reviews and the three-way result of its marks first (`shared/cardMerge.ts`); a card file too.
       // YAZ-6142: an inline Excalidraw block edited on both sides merges shape by shape (`shared/inlineDrawingMerge.ts`).
-      const [t0, m0] = uniteCardLines(b, theirs.toString('utf8'), mine.toString('utf8'))
+      // YAZ-6828 W3: when base had no vault `id:` (or identical add/add) and both sides stamped different vault IDs,
+      // adopt `theirs`'s ID so git merges cleanly — only when no other local file references `mine`'s dropped ID.
+      let tText = theirs.toString('utf8')
+      let mText = mine.toString('utf8')
+      const selfAbs = abs(root, rel)
+      const ids = await vaultIds(root).catch(() => null)
+      if (ids?.answer === true && (await idsOwnedBy(root)(selfAbs).catch(() => false))) {
+        const planned = planPageIdMerge(b, tText, mText, ids.letters)
+        if (planned !== null && !(await anyVaultFileMentionsId(bin, root, rel, selfAbs, planned.droppedId, ids.letters))) {
+          tText = planned.theirs
+          mText = planned.mine
+        }
+      }
+      const [t0, m0] = uniteCardLines(b, tText, mText)
       const [t, m] = uniteInlineDrawings(b, t0, m0)
       merged = mergePageComments(b, t, m)
       if (merged?.copy !== undefined && b !== null) {
@@ -350,9 +443,9 @@ function pageTitle(rel: string, text: string): string {
   return titleOf(parseFrontmatter(splitFrontmatter(text).frontmatter).properties, fallback)
 }
 
-/** Whether sync may settle a conflict on `rel` at all: a board, a page (YAZ-4615 D4, D9), or one of the per-entry list files. */
+/** Whether sync may settle a conflict on `rel` at all: a board, a page (YAZ-4615 D4, D9), a once-marker (YAZ-6828), or one of the per-entry list files. */
 const settles = (rel: string): boolean =>
-  rel === FRIENDS_LIST || isBoard(rel) || isMarkdown(rel) || rel === SHARES_PATH || rel === FAVORITES_PATH || rel === FAVORITES_WORKSPACE_PATH || rel === ICONS_PATH || rel === PEOPLE_PATH || mergesByKey(rel)
+  rel === FRIENDS_LIST || isOnceMarker(rel) || isBoard(rel) || isMarkdown(rel) || rel === SHARES_PATH || rel === FAVORITES_PATH || rel === FAVORITES_WORKSPACE_PATH || rel === ICONS_PATH || rel === PEOPLE_PATH || mergesByKey(rel)
 
 /**
  * The merge a file knows how to do, or null for keep-both. `clashes: null` marks a merge nobody

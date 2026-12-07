@@ -71,6 +71,7 @@ import type { DrawingFileEntry, DrawingLandAssetsResponse, DrawingLoadResponse, 
 import { isRecord } from '@shared/guards'
 import { assetFileName, BOARD_META_HEAD_BYTES, extForMime, isValidFileId, parseBoardMetaBlock, parseDataUrl, PICTURES_INSIDE_MAX_BYTES, PICTURES_KEY, PICTURES_OUT, picturesFolderOf, picturesOut, serializeBoard, stampBoardMetaScene, BOARD_ID_KEY, boardIdOf, withSwitchTime, stripEmbeddedScene, type BoardMetaBlock } from '@shared/drawingAssets'
 import { vaultPageId } from '@shared/pageId'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { boardIdKeeper } from '../vaultIndex/live'
 import { mintIds, vaultIds } from '../vaultIndex/mint'
 import { BOARDS, boardTarget, guardedStamp } from './boardDocument'
@@ -149,6 +150,7 @@ async function readCurrent(file: string): Promise<{ head: BoardHead; data: Buffe
  * YAZ-4129 6B3: an ID that another board keeps (a Finder copy's, `boardIdKeeper`) is none for this one either.
  */
 async function boardIdToGive(root: string, file: string, block: BoardMetaBlock | null | undefined): Promise<string | undefined> {
+  if (isSyncConflictCopy(file)) return undefined
   const { answer, letters } = await vaultIds(root)
   if (answer !== true) return undefined
   const held = vaultPageId(boardIdOf(block), letters)

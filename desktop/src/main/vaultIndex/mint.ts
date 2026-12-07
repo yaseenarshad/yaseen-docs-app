@@ -40,6 +40,8 @@ const COUNT_FILES_MAX = 64
 const RETRIES = 3
 const MAC_FILE = 'mac.json'
 const MAC_ID_RE = /^[0-9a-z]{12}$/
+/** Valid count-file name in `.yaseendocs/ids/` (YAZ-6828): ignores sync conflict copies and stray `.json` files. */
+const COUNT_FILE_RE = /^[0-9a-z]{12}\.json$/
 
 /** Numbers `from` to `to`, given together at `at` (ISO time): one new page is a run of one, a sweep of many pages is one run. */
 export interface Run {
@@ -295,7 +297,7 @@ export function seenFrom(ask: Seen): void {
 /** The highest `last` among the count files of the vault at `root` (R14): its counter, on every Mac that synced it. 0 for none. */
 async function counterOf(root: string): Promise<number> {
   const dir = countDir(root)
-  const names = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith('.json')).sort().slice(0, COUNT_FILES_MAX)
+  const names = (await readdir(dir).catch(() => [])).filter((name) => COUNT_FILE_RE.test(name)).sort().slice(0, COUNT_FILES_MAX)
   const lasts = await Promise.all(names.map((name) => readFile(path.join(dir, name), 'utf8').then((raw) => parseCount(raw)?.last ?? 0, () => 0)))
   return Math.max(0, ...lasts)
 }
@@ -339,7 +341,7 @@ const countDir = (root: string): string => path.join(root, VAULT_CONFIG_DIR, COU
 /** `door.files` brought up to date with the folder: a stat for each count file, a read for each that changed. `own` is always among them. */
 async function refresh(door: Door, dir: string, own: string): Promise<void> {
   const listed = await readdir(dir, { withFileTypes: true }).catch(() => [])
-  const names = listed.filter((e) => e.isFile() && e.name.endsWith('.json') && e.name !== own).map((e) => e.name).sort().slice(0, COUNT_FILES_MAX - 1)
+  const names = listed.filter((e) => e.isFile() && COUNT_FILE_RE.test(e.name) && e.name !== own).map((e) => e.name).sort().slice(0, COUNT_FILES_MAX - 1)
   names.push(own)
   const seen = await Promise.all(
     names.map(async (name): Promise<[string, Held] | null> => {
@@ -477,18 +479,26 @@ export function countsOf(root: string): Promise<Counts> {
   })
 }
 
+/** This Mac's deterministic turn order in a vault's ID sweep (YAZ-6828): rank 0 stamps at once; higher ranks wait. */
+export interface MacRank {
+  /** 0 for the oldest count file, 1 for the second, etc. Unknown Macs sit behind all known Macs (at least 1). */
+  rank: number
+  /** True when `counts.me` already has a count file in the vault; false for a brand-new Mac before its first mint. */
+  known: boolean
+}
+
 /**
- * The vault's FIRST Mac (YAZ-2677 R33): the one whose count file is oldest (`since`), and of two
- * made at one moment the Mac ID that is first in order. Undefined for a vault with no count file:
- * it has no first Mac until some Mac gives the first number.
+ * This Mac's deterministic rank among the vault's count files (YAZ-2677 R33, generalized for N Macs in YAZ-6828):
+ * sort all valid count files by immutable `since` ascending, tie-break by Mac ID ascending.
+ * A Mac with no count file yet sits behind every known Mac (and at least rank 1 when no count file exists yet,
+ * preserving S65 / R33).
  */
-export function firstMac(files: ReadonlyMap<string, CountFile>): string | undefined {
-  let first: { mac: string; since: number } | undefined
-  for (const [mac, count] of files) {
-    const since = Date.parse(count.since)
-    if (first === undefined || since < first.since || (since === first.since && mac < first.mac)) first = { mac, since }
-  }
-  return first?.mac
+export function macRank({ me, files }: Counts): MacRank {
+  const ordered = [...files]
+    .map(([mac, count]) => ({ mac, since: Date.parse(count.since) }))
+    .sort((a, b) => a.since - b.since || (a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0))
+  const index = ordered.findIndex((entry) => entry.mac === me)
+  return index !== -1 ? { rank: index, known: true } : { rank: Math.max(1, ordered.length), known: false }
 }
 
 /** A Mac that gave a number, and when. */

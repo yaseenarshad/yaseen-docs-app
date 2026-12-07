@@ -13,7 +13,7 @@ import { tree } from '../fs/tree'
 import { subscribe } from '../fs/watchers'
 import { writeConfig } from '../vaultConfig'
 import { _resetIndexCache } from './cache'
-import { CARD_TITLES_MOVED, carryFolderValues, sweepIds } from './idSweep'
+import { CARD_TITLES_MOVED, carryFolderValues, sweepIds, type WaitEntry } from './idSweep'
 import { _evictAll, flushIndexCache, getColdStartDiff, getIndex, initIndexCache } from './index'
 import { COUNT_DIR, countsOf, doorOf, macId } from './mint'
 import { scanFile, walk } from './scan'
@@ -764,11 +764,13 @@ describe('sweepIds, wired into the live index', () => {
     expect(await read('Made here', FOLDER_SETTINGS_FILE)).toBe(born)
   })
 
-  it('a `.folder.md` deleted while the app runs is written again holding the id it had; a folder deleted whole is given nothing', async () => {
+  it('a `.folder.md` deleted from a live folder while the app runs is written again holding the id it had; a folder deleted whole is given nothing (YAZ-6828 P15)', async () => {
     const ready = watcherReady()
     await getIndex(root)
     await ready
     await createDir({ path: at('Made here') }, await doorOf(root))
+    // Approved YAZ-6828 P15 / YAZ-6841 rule: empty directories are skipped so git unlink-before-rmdir never resurrects `.folder.md`.
+    await writeFile(at('Made here', 'child.md'), '# Child\n')
     const born = await idIn('Made here', FOLDER_SETTINGS_FILE)
     const listed = async () => (await getIndex(root)).folders.some((r) => r.folder === 'Made here' && r.id === born)
     await until(listed)
@@ -1041,7 +1043,7 @@ describe('sweepIds: a number is taken one time for a file, however many sweeps s
 describe('sweepIds: the count files are not read for each index event (YAZ-2677)', () => {
   it('a page that holds its own ID asks nothing of the count files; two pages with one ID ask one time; a page that waits asks one time', async () => {
     const records = await vault({ 'a.md': '---\nid: YAZ-1\n---\n', 'b.md': '---\nid: YAZ-2\n---\n', 'c.md': 'no id\n' })
-    const event = (rel: string, waits?: Map<string, number>) => sweepIds(root, records, [records.get(at(rel))!], (p) => records.get(p)?.id, [], { waits })
+    const event = (rel: string, waits?: Map<string, WaitEntry>) => sweepIds(root, records, [records.get(at(rel))!], (p) => records.get(p)?.id, [], { waits })
     vi.mocked(countsOf).mockClear()
     await event('a.md')
     await event('b.md', new Map())
@@ -1049,7 +1051,7 @@ describe('sweepIds: the count files are not read for each index event (YAZ-2677)
     // A file that needs a number from the sweep: is this Mac the first? One question for the whole pass.
     // (The vault has no count file yet, so no Mac is first, and both files wait.)
     const more = await vault({ 'd.md': 'no id\n', 'e.md': 'no id\n' })
-    const waits = new Map<string, number>()
+    const waits = new Map<string, WaitEntry>()
     await sweepIds(root, more, [...more.values()], () => undefined, [], { waits })
     expect(countsOf).toHaveBeenCalledTimes(1)
     expect([...waits.keys()].sort()).toEqual([at('d.md'), at('e.md')])
@@ -1073,7 +1075,7 @@ describe('sweepIds: index events that arrive while a pass waits join that pass (
     await makeFirstMac(root)
     const names = ['a.md', 'b.md', 'c.md', 'd.md', 'e.md']
     const records = await vault(Object.fromEntries(names.map((name) => [name, 'body\n'])))
-    const waits = new Map<string, number>()
+    const waits = new Map<string, WaitEntry>()
     // Each page arrives as its own index event, all in one moment.
     const results = await Promise.all(names.map((name) => sweepIds(root, records, [records.get(at(name))!], () => undefined, [], { waits })))
     expect(new Set(await Promise.all(names.map((name) => idIn(name))))).toEqual(new Set(['YAZ-1', 'YAZ-2', 'YAZ-3', 'YAZ-4', 'YAZ-5']))
@@ -1091,7 +1093,7 @@ describe('sweepIds: index events that arrive while a pass waits join that pass (
   it('what a joined pass did is reported one time, to the event that started it', async () => {
     await makeFirstMac(root)
     const records = await vault({ 'held.md': '---\nid: k3m9x2pq7abc\n---\n', 'first.md': 'body\n', 'a copy.md': '---\nid: k3m9x2pq7abc\n---\n', 'b copy.md': '---\nid: k3m9x2pq7abc\n---\n' })
-    const waits = new Map<string, number>()
+    const waits = new Map<string, WaitEntry>()
     const knew = (p: string) => (p === at('held.md') ? 'k3m9x2pq7abc' : undefined)
     const event = (name: string) => sweepIds(root, records, [records.get(at(name))!], knew, [], { waits })
     const [first, second, third] = await Promise.all([event('first.md'), event('a copy.md'), event('b copy.md')])

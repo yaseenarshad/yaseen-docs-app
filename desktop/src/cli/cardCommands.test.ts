@@ -372,6 +372,39 @@ describe('cardInline (YAZ-6156)', () => {
   })
 })
 
+describe('sync conflict copies are ignored by card commands (YAZ-6828)', () => {
+  it('cardEdit and cardArchive target the real file and leave a sync conflict copy byte-identical', async () => {
+    const originalContent = `---\nid: YAZ-1\n---\n${inlineCard('Front\n---\nBack', 'YAZ-10, title "Live"')}`
+    const conflictContent = `---\nid: YAZ-1\n---\n${inlineCard('Stale front\n---\nStale back', 'YAZ-10, title "Stale"')}`
+    const conflictName = 'geo (conflict MacBook Pro (2), 2026-12-07).md'
+    const root = await makeVault('v', {
+      [conflictName]: conflictContent,
+      'geo.md': originalContent,
+    })
+    const geo = path.join(root, 'geo.md')
+    const conflict = path.join(root, conflictName)
+
+    const cap = makeIo()
+    await cardEdit('YAZ-10', root, flagsOf({ '--title': 'Updated', '--json': true }), cap.io)
+    expect(JSON.parse(cap.out())).toEqual({ id: 'YAZ-10', page: geo, title: 'Updated' })
+    expect(await readFile(geo, 'utf8')).toContain('title "Updated"')
+    expect(await readFile(conflict, 'utf8')).toBe(conflictContent)
+
+    await cardArchive('YAZ-10', root, flagsOf({}), makeIo().io)
+    expect(await readFile(geo, 'utf8')).toContain(', off -->')
+    expect(await readFile(conflict, 'utf8')).toBe(conflictContent)
+  })
+
+  it('refuses to edit or archive a card that exists only inside a sync conflict copy', async () => {
+    const conflictContent = `---\nid: YAZ-1\n---\n${inlineCard('Only copy', 'YAZ-42, title "Orphan"')}`
+    const conflictName = 'orphan (conflict, 2026-12-07).md'
+    const root = await makeVault('v', { [conflictName]: conflictContent })
+    await expect(cardEdit('YAZ-42', root, flagsOf({ '--title': 'Nope' }), makeIo().io)).rejects.toThrow(/no card YAZ-42/)
+    await expect(cardArchive('YAZ-42', root, flagsOf({}), makeIo().io)).rejects.toThrow(/no card YAZ-42/)
+    expect(await readFile(path.join(root, conflictName), 'utf8')).toBe(conflictContent)
+  })
+})
+
 describe('Electron-free guarantee', () => {
   it('nothing cardCommands.ts reaches imports electron', () => {
     const seen = new Set<string>()
