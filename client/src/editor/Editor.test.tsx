@@ -3514,3 +3514,62 @@ describe('a page keeps its own line end on save (YAZ-5150)', () => {
     expect(writeFile).not.toHaveBeenCalled()
   })
 })
+
+describe('sync conflict copy banner (YAZ-6828 W4)', () => {
+  function idxRec(filePath: string): IndexRecord {
+    const name = filePath.slice(filePath.lastIndexOf('/') + 1)
+    const base = name.replace(/\.(md|markdown)$/i, '')
+    return { path: filePath, name, basename: base, title: base, folder: '', ext: 'md', size: 10, ctime: 1, mtime: 1, properties: {}, aliases: [], tags: [], links: [], embeds: [] }
+  }
+
+  it('shows the conflict notice and opens the original file when it exists (including after index loads)', async () => {
+    const wikilinks = createWikilinkResolveSource()
+    const conflictPath = '/vault/Notes (conflict MacBook Pro (2), 2026-12-07).md'
+    const originalPath = '/vault/Notes.md'
+
+    const el = await mount('---\nid: YAZ-1\n---\n# Draft\n', 1, { path: conflictPath, wikilinks })
+    const notice = el.querySelector('.card-file-notice')
+    expect(notice?.textContent).toContain('Sync conflict copy — IDs, links, and cards stay on the original file.')
+    // Original is not in the index yet → no "Open original" button.
+    expect(notice?.querySelector('button')).toBeNull()
+
+    // Once the index lands with the original sibling, "Open original" appears and calls onOpenFile.
+    act(() => {
+      wikilinks.update(() => null, [idxRec(originalPath)], [])
+    })
+    const btn = el.querySelector<HTMLButtonElement>('.card-file-notice button')
+    expect(btn?.textContent).toBe('Open original')
+    act(() => btn!.click())
+    expect(openFile).toHaveBeenCalledWith(originalPath)
+  })
+
+  it('resolves a hidden .folder.md original sibling for folder conflict copies', async () => {
+    const wikilinks = createWikilinkResolveSource()
+    const folderOrig = '/vault/Projects/.folder.md'
+    wikilinks.update(() => null, [], [idxRec(folderOrig)])
+
+    const el = await mount('---\ntitle: Projects\n---\n', 1, {
+      path: '/vault/Projects/folder (conflict, 2026-12-07).md',
+      wikilinks,
+    })
+    const btn = el.querySelector<HTMLButtonElement>('.card-file-notice button')
+    expect(btn?.textContent).toBe('Open original')
+    act(() => btn!.click())
+    expect(openFile).toHaveBeenCalledWith(folderOrig)
+  })
+
+  it('opens a card-file sync conflict copy in the plain Markdown editor instead of CardFileView', async () => {
+    const conflictCard = '/vault/my-card-yaz-10 (conflict Mac-A, 2026-12-07).md'
+    const el = await mount('---\nkind: card\n---\n```card\nFront\n---\nBack\n```\n<!-- card: YAZ-10 -->\n', 1, {
+      path: conflictCard,
+    })
+    expect(el.querySelector('.card-file-notice')?.textContent).toContain('Sync conflict copy')
+    expect(el.querySelector('[data-card-file-stub]')).toBeNull()
+    expect(createCrepeMock).toHaveBeenCalled()
+  })
+
+  it('shows no conflict notice on a normal page', async () => {
+    const el = await mount('---\nid: YAZ-1\n---\n# Normal\n')
+    expect(el.querySelector('.card-file-notice')).toBeNull()
+  })
+})

@@ -33,6 +33,15 @@ describe('detectRenames (the E1c guard rails, GRO-2242 — locked)', () => {
     expect(detectRenames([f('/v/B.md', 7, 100), f('/v/Old/.folder.md', 7, 100)], [f('/v/B2.md', 7, 100)])).toEqual([{ oldPath: '/v/B.md', newPath: '/v/B2.md' }])
   })
 
+  it('a sync conflict copy never pairs on either side and never makes a real rename ambiguous (YAZ-6828)', () => {
+    const conflict = '/v/B (conflict MacBook Pro (2), 2026-12-07).md'
+    expect(detectRenames([f('/v/B.md', 7, 100)], [f(conflict, 7, 100)])).toEqual([])
+    expect(detectRenames([f(conflict, 7, 100)], [f('/v/B2.md', 7, 100)])).toEqual([])
+    expect(detectRenames([f('/v/B.md', 7, 100)], [f('/v/B2.md', 7, 100), f(conflict, 7, 100)])).toEqual([
+      { oldPath: '/v/B.md', newPath: '/v/B2.md' },
+    ])
+  })
+
   it('an AMBIGUOUS signature skips entirely — one removed vs two added, two removed vs one added, 2×2', () => {
     expect(detectRenames([f('/v/B.md', 7, 100)], [f('/v/X.md', 7, 100), f('/v/Y.md', 7, 100)])).toEqual([])
     expect(detectRenames([f('/v/A.md', 7, 100), f('/v/B.md', 7, 100)], [f('/v/X.md', 7, 100)])).toEqual([])

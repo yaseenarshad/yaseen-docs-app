@@ -1,10 +1,10 @@
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { cardTitlesMoved } from '@shared/cardTitleSweep'
 import { cardFilePropertiesMoved } from '@shared/cardPropertySweep'
 import { isCardFileContent } from '@shared/cardFileFormat'
 import { isSyncConflictCopy } from '@shared/syncConflict'
-import { cardIdOf, pageCards, rewritePageCards, settleCardCopy, withCardId, withCardOff, type CardLine } from '@shared/cardLine'
+import { cardIdOf, pageCards, rewritePageCards, settleCardCopy, withCardId, type CardLine } from '@shared/cardLine'
 import { moveFolderValues } from '@shared/folderValues'
 import { parseFrontmatter, setFrontmatterProperty, splitFrontmatter } from '@shared/frontmatter'
 import { PAGE_ID_KEY, pageIdNumber, vaultPageId } from '@shared/pageId'
@@ -14,7 +14,7 @@ import { readFile, writeFile } from '../fs/file'
 import { BridgeFailure, createDurable } from '../fs/fsUtils'
 import { myPage, settleClash, type ClashFix, type Pair } from './clash'
 import { openDiary, saveDiarySoon } from './diary'
-import { countsOf, firstMac, highestNumber, makersOf, mintIds, vaultIds, type Counts } from './mint'
+import { countsOf, highestNumber, macRank, makersOf, mintIds, vaultIds, type Counts } from './mint'
 import { idsOwnedBy, ownOnly, walk } from './scan'
 
 /**
@@ -30,17 +30,25 @@ function inTurn<T>(write: () => Promise<T>): Promise<T> {
   return mine
 }
 
-/** A Mac that is not the vault's first waits this long before the sweep gives a number there (YAZ-2677 🔒 D8, R31). */
-export const ID_WAIT_MS = 10 * 60 * 1000
+/** Per-rank stagger step before a non-first Mac's background sweep stamps a number (YAZ-2677 D8, generalized in YAZ-6828). */
+export const ID_WAIT_STEP_MS = 5 * 60 * 1000
+
+/** Wait state for one deferred file on a non-rank-0 Mac (YAZ-6828). */
+export interface WaitEntry {
+  /** Wall-clock time (ms) when this Mac first deferred the file (or last reset after wake). */
+  since: number
+  /** Earliest wall-clock time (ms) when this file becomes due on this Mac's current rank. */
+  dueAt: number
+}
 
 export interface SweepOptions {
   /**
-   * WHERE A MAC THAT IS NOT FIRST WAITS (YAZ-2677 R31): each file this Mac leaves for the vault's
-   * first Mac, with the time it first left it. A file that still needs its number `ID_WAIT_MS`
-   * later is given it. The live index holds one for each open vault, and one timer (R34).
+   * WHERE A NON-RANK-0 MAC WAITS (YAZ-2677 R31, YAZ-6828): each file this Mac leaves for lower-ranked Macs, with its
+   * first-deferred timestamp and computed deadline. A file that still needs its number when `dueAt` arrives is given
+   * it. The live index holds one map for each open vault, and one timer (R34).
    * With NO map the caller is the user (R32): every number comes at once, on this Mac.
    */
-  waits?: Map<string, number>
+  waits?: Map<string, WaitEntry>
   /**
    * Resolves when the index has read every file its watcher already reported. A clash is settled
    * only after it: the pages and links that arrived in one sync with the second page are then in
@@ -54,7 +62,7 @@ export interface SweepOptions {
    * the user: a copy is settled at once.
    */
   cardWaits?: Map<string, number>
-  /** The keys of `cardWaits` whose wait is over (the live index's timer took them out of the map): settled in this pass. */
+  /** The keys of `cardWaits` whose wait is over: settled in this pass once this Mac's rank wait also passes. */
   cardOver?: ReadonlySet<string>
 }
 
@@ -74,8 +82,6 @@ export interface CardFix {
   history: boolean
   copyOf?: number
   keeper?: string
-  /** The card is on a sync conflict copy (YAZ-5056): it is archived as it gives up its ID, so it is never in the Inbox. */
-  off?: true
 }
 
 /** What one sweep did about pages that share an ID. A page that only needed an ID is not reported. */
@@ -104,12 +110,30 @@ interface Wanted {
 }
 
 /**
- * Does a number the sweep gives WAIT on this Mac (R31, R33)? Not on the vault's first Mac. On every
- * other, and on each Mac of a vault that has no count file yet: there no Mac is first, and a Mac
- * that took "no count file" for "I am first" would number every page at the moment a yes arrives
- * by the sync ahead of the first Mac's count file (S65) — two numbers in each file.
+ * Deterministic per-Mac offset within `[0, stepMs)` (quantized to whole seconds) for a Mac with no count file yet
+ * (YAZ-6828): keeps two brand-new unranked Macs from firing their fallback timer at the same instant.
  */
-const sweepWaits = ({ me, files }: Counts): boolean => firstMac(files) !== me
+export function unrankedOffsetMs(mac: string, stepMs: number = ID_WAIT_STEP_MS): number {
+  const buckets = Math.max(1, Math.floor(stepMs / 1000))
+  let h = 2166136261
+  for (let i = 0; i < mac.length; i++) {
+    h ^= mac.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % buckets) * 1000
+}
+
+/**
+ * How long this Mac's background sweep waits before stamping a file (YAZ-2677 R31/R33, YAZ-6828):
+ *  - Rank 0 (`firstMac` equivalent): `0` (stamps at once).
+ *  - Known Rank `k > 0`: `k * ID_WAIT_STEP_MS` (`5m, 10m, 15m, ...`).
+ *  - Unknown Mac (no count file yet): `max(1, knownMacs) * ID_WAIT_STEP_MS + unrankedOffsetMs(me)`.
+ */
+export function sweepWaitMs(counts: Counts): number {
+  const { rank, known } = macRank(counts)
+  if (rank === 0) return 0
+  return known ? rank * ID_WAIT_STEP_MS : rank * ID_WAIT_STEP_MS + unrankedOffsetMs(counts.me, ID_WAIT_STEP_MS)
+}
 
 type Knew = (path: string) => string | undefined
 
@@ -158,12 +182,12 @@ const READS = 16
  * settings file given a fresh id is a COPIED folder's: the pages under it carry their values for it
  * to that id first (`carryFolderValues`), then the folder takes it.
  *
- * WHICH MAC GIVES A NUMBER (🔒 D8, R31 to R33). A number the sweep gives — to a page with no id, to
- * a copy, to a folder's settings file — comes at once only on the vault's FIRST Mac (`firstMac`).
- * Any other Mac leaves the file, pages when in `opts.waits`, and gives the number `ID_WAIT_MS`
- * later if the file still needs one: two Macs must not write two numbers into one file. A vault
- * with no count file has no first Mac yet, and every Mac waits. A clash fix never waits: the rule
- * already names its one Mac.
+ * WHICH MAC GIVES A NUMBER (🔒 D8, R31 to R33, generalized for N Macs in YAZ-6828). A number the sweep gives — to a
+ * page with no id, to a copy, to a folder's settings file — comes at once only on the vault's Rank 0 Mac (`macRank`).
+ * Higher-ranked Macs defer the file in `opts.waits` with a rank-staggered deadline (`sweepWaitMs`: `rank * ID_WAIT_STEP_MS`,
+ * plus a deterministic per-Mac offset for unranked Macs) and stamp it only if it still needs an ID when `dueAt` passes:
+ * two Macs must not write two numbers into one file. A vault with no count file has no Rank 0 Mac yet, and every Mac
+ * waits. A clash fix never waits: the rule already names its one Mac.
  *
  * 🔒 Only in a vault that said yes (`givesIds`, YAZ-2523 V1): the app writes nothing into any other.
  *
@@ -220,8 +244,14 @@ export function sweepIds(
 
 async function sweep(root: string, { records, among: events, knews, dirs: asked, opts: { waits, indexed, cardWaits, cardOver }, result }: Pass): Promise<void> {
   const { answer, letters } = await vaultIds(root)
-  if (answer !== true) return
+  if (answer !== true) {
+    waits?.clear()
+    cardWaits?.clear()
+    return
+  }
   const now = Date.now()
+  let counts: Counts | undefined
+  const countFiles = async (): Promise<Counts> => (counts ??= await countsOf(root))
   /**
    * ONE VAULT PER PAGE (YAZ-4922 🔒 D1): a page under a folder that answers for itself — a vault inside this one —
    * is that vault's. This pass gives it nothing, changes nothing of it and settles nothing with it, nor with a
@@ -234,16 +264,18 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
   /** `id` as an ID of this vault (R5): the letters it had before read as the current ones, any other letters as none. */
   const own = (id: string | undefined): string | undefined => vaultPageId(id, letters)
   // This sweep waited for the ones before it: what the index holds for a path NOW is what is swept.
-  const among = await ownOnly([...new Map(events.map((r) => [r.path, records.get(r.path) ?? r])).values()], (r) => mine(r.path))
+  // Sync conflict copies are never mutated on disk (YAZ-6828): exclude them from all sweep work.
+  const among = (await ownOnly([...new Map(events.map((r) => [r.path, records.get(r.path) ?? r])).values()], (r) => mine(r.path))).filter((r) => !isSyncConflictCopy(r.path))
   /** A page the index could not read (its YAML is invalid, or it is over the size limit) takes no id. */
   const takes = (r: IndexRecord): boolean => r.frontmatterError === undefined && r.size <= MAX_FILE_BYTES
   // Check one-time move markers BEFORE scanning all records and calling `ownOnly` (YAZ-6027).
+  // W1 (YAZ-6828): gate background one-time moves behind Rank 0 so multiple Macs do not race on `.yaseendocs/once/*.json`.
   const [titlesDone, propsDone] = await Promise.all([
     stat(path.join(root, CARD_TITLES_MOVED)).then(() => true, () => false),
     stat(path.join(root, CARD_PROPERTIES_MOVED)).then(() => true, () => false),
   ])
-  if (!titlesDone || !propsDone) {
-    const withCards = await ownOnly([...records.values()].filter((r) => (r.cards?.length ?? 0) > 0 && takes(r) && !isFolderSettingsPath(r.path)), (r) => mine(r.path))
+  if ((!titlesDone || !propsDone) && (waits === undefined || sweepWaitMs(await countFiles()) === 0)) {
+    const withCards = await ownOnly([...records.values()].filter((r) => !isSyncConflictCopy(r.path) && (r.cards?.length ?? 0) > 0 && takes(r) && !isFolderSettingsPath(r.path)), (r) => mine(r.path))
     if (!titlesDone) await moveOnce(root, CARD_TITLES_MOVED, withCards, cardTitlesMoved)
     if (!propsDone) await moveOnce(root, CARD_PROPERTIES_MOVED, withCards.filter((r) => r.kind === 'card'), cardFilePropertiesMoved)
   }
@@ -284,6 +316,7 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
   }
   if (groups.size > 0) {
     for (const r of records.values()) {
+      if (isSyncConflictCopy(r.path)) continue
       const id = r.id === undefined || letters.length === 1 ? r.id : own(r.id)
       const group = id === undefined ? undefined : groups.get(id)
       if (group !== undefined && !group.some((o) => o.path === r.path)) group.push(r)
@@ -291,8 +324,6 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
     // A page of a vault inside this one that holds the same ID is no copy of this vault's page (D1).
     for (const [id, holders] of groups) if (holders.length > 1) groups.set(id, await ownOnly(holders, (r) => mine(r.path)))
   }
-  let counts: Counts | undefined
-  const countFiles = async (): Promise<Counts> => (counts ??= await countsOf(root))
   for (const [id, holders] of groups) {
     if (holders.length < 2) continue
     const swept = holders.filter((r) => among.includes(r))
@@ -317,10 +348,7 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
     // A copy (R30): the page the index knew first keeps the id — said at the first sight of the pair
     // and kept in the diary (`myPage`), for the index holds both from then on — else the first in
     // path order, the same on every Mac. Each other page of this sweep gets its own.
-    let keeper = makers.length >= 2 && !atOnce ? undefined : (myPage(book, pair, now) ?? sharing.find((o) => own(knew(o.path)) === id) ?? sharing[0])
-    // A sync conflict copy never keeps the ID while a file at its own path holds it (YAZ-5056).
-    const real = sharing.filter((o) => !isSyncConflictCopy(o.path))
-    if (keeper !== undefined && isSyncConflictCopy(keeper.path) && real.length > 0) keeper = real.find((o) => own(knew(o.path)) === id) ?? real[0]
+    const keeper = makers.length >= 2 && !atOnce ? undefined : (myPage(book, pair, now) ?? sharing.find((o) => own(knew(o.path)) === id) ?? sharing[0])
     if (book.dirty) saveDiarySoon(root)
     if (keeper === undefined) continue
     for (const r of swept) if (r.path !== keeper.path && sharing.includes(r) && takes(r)) wanted.push({ file: r.path, held: id, record: r, ...(atOnce && { now: true }) })
@@ -340,22 +368,33 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
   }
   // The cards of the pass that need a number (YAZ-4960); each write checks the bytes again.
   const cardWork = (await cardsToFix(records, among.filter(takes), own, mine, now, cardWaits, cardOver)).filter((w) => !(refused.has(w.record.path) && refused.get(w.record.path) === w.record.mtime))
-  // R31: a Mac that is not first leaves each of them for the first Mac, for `ID_WAIT_MS` — a page whose cards need numbers too.
+  // R31 / YAZ-6828: a non-rank-0 Mac leaves each file for lower-ranked Macs until its rank-staggered deadline passes.
   let going = needy
   let cardsGoing = cardWork
   if (waits !== undefined) {
-    const waiting = (needy.some((w) => w.now !== true) || cardWork.length > 0) && sweepWaits(await countFiles())
+    const waitMs = needy.some((w) => w.now !== true) || cardWork.length > 0 ? sweepWaitMs(await countFiles()) : 0
     const goes = (file: string): boolean => {
-      if (!waiting) return true
-      const since = waits.get(file)
-      if (since === undefined) waits.set(file, now)
-      return since !== undefined && now - since >= ID_WAIT_MS
+      if (waitMs === 0) return true
+      const existing = waits.get(file)
+      if (existing === undefined) {
+        waits.set(file, { since: now, dueAt: now + waitMs })
+        return false
+      }
+      const dueAt = Math.max(existing.dueAt, existing.since + waitMs)
+      if (dueAt !== existing.dueAt) waits.set(file, { since: existing.since, dueAt })
+      return now >= dueAt
     }
     going = needy.filter((w) => w.now === true || goes(w.file))
     cardsGoing = cardWork.filter((w) => goes(w.record.path))
     // Whatever this pass saw and does not leave waits no more: it has its number, or is given it now.
     const left = new Set([...needy.filter((w) => !going.includes(w)).map((w) => w.file), ...cardWork.filter((w) => !cardsGoing.includes(w)).map((w) => w.record.path)])
     for (const file of [...among.map((r) => r.path), ...dirs.map((dir) => path.join(dir, FOLDER_SETTINGS_FILE))]) if (!left.has(file)) waits.delete(file)
+  }
+  // Clear cardWaits entries only once their page actually goes (prevents cardWaits <-> waits ping-pong on non-rank-0 Macs).
+  if (cardWaits !== undefined) {
+    for (const w of cardsGoing) {
+      for (const key of cardWaits.keys()) if (key.startsWith(`${w.record.path}\n`)) cardWaits.delete(key)
+    }
   }
   const cardCount = cardsGoing.reduce((n, w) => n + w.fixes.length, 0)
   if (going.length === 0 && cardCount === 0) return
@@ -445,9 +484,6 @@ interface CardWork {
  *   from the other page lands first. Still on both after the wait: a copy, settled once per ID in a pass, by the same
  *   text rule as on one page (`giveCardIds`): the keeper page takes the union first.
  */
-/** The order in which pages keep a card they share: a page at its own path before a sync conflict copy (YAZ-5056), then path order. */
-const cardOrder = (a: string, b: string): number => Number(isSyncConflictCopy(a)) - Number(isSyncConflictCopy(b)) || (a < b ? -1 : a > b ? 1 : 0)
-
 async function cardsToFix(
   records: ReadonlyMap<string, IndexRecord>,
   among: readonly IndexRecord[],
@@ -457,13 +493,14 @@ async function cardsToFix(
   cardWaits: Map<string, number> | undefined,
   cardOver: ReadonlySet<string> | undefined,
 ): Promise<CardWork[]> {
-  const pages = among.filter((r) => r.cards !== undefined && r.cards.length > 0 && !isFolderSettingsPath(r.path)).sort((a, b) => (a.path < b.path ? -1 : 1))
+  const pages = among.filter((r) => !isSyncConflictCopy(r.path) && r.cards !== undefined && r.cards.length > 0 && !isFolderSettingsPath(r.path)).sort((a, b) => (a.path < b.path ? -1 : 1))
   if (pages.length === 0) return []
   const swept = new Set(pages.map((r) => r.path))
   // Who holds each ID, by the index: the pages, and the pages of the cards. Read once, and only for a pass with cards.
   const heldIds = new Set<string>()
   const holders = new Map<string, string[]>()
   for (const r of records.values()) {
+    if (isSyncConflictCopy(r.path)) continue
     const id = own(r.id)
     if (id !== undefined && !isFolderSettingsPath(r.path)) heldIds.add(id)
     for (const card of r.cards ?? []) {
@@ -499,29 +536,22 @@ async function cardsToFix(
       const others = (holders.get(id) ?? []).filter((p) => p !== record.path)
       const onDisk: string[] = []
       for (const p of new Set(others)) if (await holds(p, id)) onDisk.push(p)
-      // A sync conflict copy (YAZ-5056) never keeps the card while a page at its own path holds it, and such a page
-      // always does: the copy is no cut and paste, so it waits for nothing.
-      const copyHere = isSyncConflictCopy(record.path)
-      const real = onDisk.filter((p) => !isSyncConflictCopy(p))
-      const conflict = copyHere && real.length > 0
-      // The page keeps the card when no other page holds it now, when only conflict copies do, or when no page this
-      // pass sweeps comes before it (`cardOrder`: a page at its own path first, then path order).
-      const keeps = !conflict && (onDisk.length === 0 || (!copyHere && real.length === 0) || (onDisk.some((p) => swept.has(p)) && !onDisk.some((p) => swept.has(p) && cardOrder(p, record.path) < 0)))
+      // The page keeps the card when no other page holds it now, or when no page this pass sweeps comes before it in path order.
+      const keeps = onDisk.length === 0 || (onDisk.some((p) => swept.has(p)) && !onDisk.some((p) => swept.has(p) && p < record.path))
       if (keeps || settled.has(id)) {
         cardWaits?.delete(key)
         continue
       }
-      if (!conflict && cardWaits !== undefined && cardOver?.has(key) !== true) {
+      if (cardWaits !== undefined && cardOver?.has(key) !== true) {
         const since = cardWaits.get(key)
         if (since === undefined) cardWaits.set(key, now)
         if (since === undefined || now - since < CARD_MOVE_WAIT_MS) continue
-        cardWaits.delete(key)
       }
       settled.add(id)
       // The page that keeps the card: of the pages this pass sweeps, the first in path order; else the first on disk.
-      const order = [...onDisk].sort(cardOrder)
-      const keeper = order.find((p) => swept.has(p) && cardOrder(p, record.path) < 0) ?? order[0]
-      fixes.push({ index, held: card.id, history: false, keeper, ...(conflict && { off: true as const }) })
+      const order = [...onDisk].sort()
+      const keeper = order.find((p) => swept.has(p) && p < record.path) ?? order[0]
+      fixes.push({ index, held: card.id, history: false, keeper })
     }
     if (fixes.length > 0) work.push({ record, fixes })
   }
@@ -570,10 +600,9 @@ export async function giveCardIds(file: string, fixes: readonly CardFix[], ids: 
     lines[fix.index] = done.copy
   }
   const given = new Map(settled.map((fix, i) => [fix.index, ids[i]]))
-  const archived = new Set(settled.filter((fix) => fix.off === true).map((fix) => fix.index))
   const next = rewritePageCards(content, (_card, n) => {
     const id = given.get(n)
-    if (id !== undefined) return withCardId(archived.has(n) ? withCardOff(lines[n], true) : lines[n], id)
+    if (id !== undefined) return withCardId(lines[n], id)
     return lines[n] === cards[n].line ? undefined : lines[n]
   })
   await withSuppressedEdit(file, () => writeFile({ path: file, content: next, expectedMtime: mtime }))
@@ -610,11 +639,19 @@ export const givesIds = async (root: string): Promise<boolean> => (await vaultId
 
 /**
  * A settings file deleted from a folder that is still there is created again holding the `id` it
- * had, so links and shortcuts to the folder still reach it. On the sweep's terms: a vault
- * that said yes, never written over, never throws. A folder deleted whole has no directory to create it in.
+ * had, so links and shortcuts to the folder still reach it. Hardened in YAZ-6828 (W2):
+ *  - verifies nested-vault ownership (`idsOwnedBy`) and vault ID letters;
+ *  - skips folders deleted whole or containing only hidden dotfiles (such as `.DS_Store` left behind after a git delete);
+ *  - runs only on Rank 0 (`sweepWaitMs === 0`) so multiple Macs never race to resurrect deleted folders.
  */
 export const restoreFolderId = async (root: string, file: string, id: string): Promise<void> => {
-  if (await givesIds(root)) await createDurable(file, setFrontmatterProperty('', PAGE_ID_KEY, id)).catch(() => undefined)
+  const { answer, letters } = await vaultIds(root)
+  if (answer !== true || vaultPageId(id, letters) === undefined) return
+  if (!(await idsOwnedBy(root)(file))) return
+  const entries = await readdir(path.dirname(file)).catch(() => null)
+  if (entries === null || (entries.length > 0 && entries.every((name) => name.startsWith('.')))) return
+  if (sweepWaitMs(await countsOf(root)) > 0) return
+  await createDurable(file, setFrontmatterProperty('', PAGE_ID_KEY, id)).catch(() => undefined)
 }
 
 /** A page's bytes. A folder's settings file that is not there reads as empty, with no `mtime`, while its folder is. */
@@ -696,7 +733,7 @@ export async function carryFolderValues(dir: string, from: string, to: string): 
   }
   const files: string[] = []
   await walk(dir, files).catch(() => undefined)
-  for (const file of files) await carryPage(file, from, to)
+  for (const file of files) if (!isSyncConflictCopy(file)) await carryPage(file, from, to)
 }
 
 const carried: { dir: string; from: string; to: string }[] = []

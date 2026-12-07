@@ -5,6 +5,7 @@ import { cardCreatedOf, cardTime, rewritePageCards, withCardCreated } from '@sha
 import { parseFrontmatter, setFrontmatterProperty, splitFrontmatter } from '@shared/frontmatter'
 import type { BackfillCreatedResult } from '@shared/ipc'
 import { CREATED_KEY } from '@shared/pageCreated'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { FOLDER_SETTINGS_FILE, MAX_FILE_BYTES } from '@shared/types'
 import { withSuppressedEdit } from '../fs/externalEditSuppress'
 import { atomicWrite } from '../fs/fsUtils'
@@ -21,7 +22,7 @@ export async function backfillCreated(root: string): Promise<BackfillCreatedResu
   const all: string[] = []
   await walk(root, all)
   const owned = await ownOnly(
-    all.filter((f) => path.basename(f) !== FOLDER_SETTINGS_FILE).sort(),
+    all.filter((f) => path.basename(f) !== FOLDER_SETTINGS_FILE && !isSyncConflictCopy(f)).sort(),
     idsOwnedBy(root),
   )
   let written = 0

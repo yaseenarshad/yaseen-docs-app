@@ -7,6 +7,7 @@ import { isRecord } from '@shared/guards'
 import { splitLink } from '@shared/linkParts'
 import { exactLinkTarget } from '@shared/linkRewrite'
 import { canonicalPageId, isNumberId, pageIdNumber, vaultPageId } from '@shared/pageId'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import type { IndexRecord } from '@shared/types'
 import { atomicWrite } from '../fs/fsUtils'
 import { MADE_DAYS, appDataDir, countsOf, vaultIds, type Counts } from './mint'
@@ -96,7 +97,13 @@ async function load(root: string): Promise<Book> {
   for (const [id, files] of Object.entries(isRecord(doc.links) ? doc.links : {})) {
     if (!isRecord(files)) continue
     const seen = new Map<string, number>()
-    for (const [file, at] of Object.entries(files)) if (isTime(at) && kept++ < LINKS_MAX) seen.set(file, at)
+    for (const [file, at] of Object.entries(files)) {
+      if (isSyncConflictCopy(file)) {
+        book.dirty = true
+        continue
+      }
+      if (isTime(at) && kept++ < LINKS_MAX) seen.set(file, at)
+    }
     if (seen.size > 0) book.links.set(id, seen)
   }
   for (const [id, clash] of Object.entries(isRecord(doc.clashes) ? doc.clashes : {})) {
@@ -144,6 +151,7 @@ export function namedIds(record: IndexRecord): string[] {
  * number ID — almost every one — is not kept at all. Whose IDs the others are is said later.
  */
 export function see(root: string, record: IndexRecord, at: number): void {
+  if (isSyncConflictCopy(record.path)) return
   const ids = namedIds(record)
   if (ids.length === 0) return
   const state = stateOf(root)

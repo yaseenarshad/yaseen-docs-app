@@ -42,6 +42,7 @@ import { newestFile } from '@shared/settingsSync'
 import { folderBlocks } from '@shared/folderValues'
 import { parseFrontmatter, splitFrontmatter } from '@shared/frontmatter'
 import { PAGE_ID_KEY, canonicalPageId, isNumberId, vaultPageId } from '@shared/pageId'
+import { isSyncConflictCopy, plainConflictRecord } from '@shared/syncConflict'
 import { keyFold } from '@shared/propertyKeys'
 import { cardBlock, cardTime, cardTitleOf, changeCard, isCardPropertyName, pageCards, withCardNext, withCardNoTitle, withCardProperty, withCardTitle, type CardLine, type CardPropertyScalar, type CardPropertyValue } from '@shared/cardLine'
 import { inLineEnds, withLf } from '@shared/lineEnds'
@@ -469,7 +470,7 @@ async function due(target: string, json: boolean, io: Io): Promise<void> {
   const settings = await reviewSettings(root)
   const files: string[] = []
   await walk(root, files)
-  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file)))).values()]
+  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file) && !isSyncConflictCopy(file)))).values()]
   // The whole vault is read, so the new cards begun today count wherever they are; the folder then keeps its own.
   const folder = target === root ? '' : target.slice(root.length + 1).split(/[\\/]/).join('/')
   const queue = cardQueue(records, settings, now, folder, undefined, (await vaultIds(root)).letters)
@@ -561,7 +562,9 @@ async function mentions(page: string, json: boolean, io: Io): Promise<void> {
   const letters = idRoot === null ? undefined : (await vaultIds(root)).letters
   const files: string[] = []
   await walk(root, files)
-  const scanned = [...(await scanAll(root, files)).values()].sort(byPath).map((r) => asIndexed(r, letters))
+  const scanned = [...(await scanAll(root, files)).values()]
+    .sort(byPath)
+    .map((r) => (isSyncConflictCopy(r.path) ? plainConflictRecord(r) : asIndexed(r, letters)))
   const records = scanned.filter((r) => !isFolderSettingsPath(r.path))
   const folders = scanned.filter((r) => isFolderSettingsPath(r.path))
   if (!records.some((r) => r.path === page)) throw new Error(`${page} is not a page of ${root}`)
@@ -744,7 +747,7 @@ async function cardNext(ref: string, from: string, flags: Map<string, string | t
   const root = await cardVault(from, from)
   const files: string[] = []
   await walk(root, files)
-  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file)))).values()].sort(byPath)
+  const records = [...(await scanAll(root, files.filter((file) => !isFolderSettingsPath(file) && !isSyncConflictCopy(file)))).values()].sort(byPath)
   const record = records.find((r) => r.cards?.some((card) => card.id === id))
   if (record === undefined) throw new Error(`no card ${id} in ${root}`)
   const on = !flags.has('--off')
@@ -895,6 +898,7 @@ async function run(argv: readonly string[], io: Io): Promise<void> {
       return
     }
     case 'id': {
+      if (isSyncConflictCopy(page)) throw new Error(`${page} is a sync conflict copy and does not take an id`)
       const root = await idVault(dirname(page))
       if (root === null) throw new Error(`${page}'s vault does not give its pages IDs (turn on "Give this vault's pages IDs" in the app's Settings)`)
       const { letters } = await vaultIds(root)
@@ -928,7 +932,7 @@ async function run(argv: readonly string[], io: Io): Promise<void> {
       // The vault as the app's index sees it (the same walk, the same scan). In path order, so of two pages sharing an id — a copy the sweep has not met — the one named is the sweep's first choice too.
       const files: string[] = []
       if (ids.length > 0 || held.length > 0) await walk(root, files)
-      const records = [...(await scanAll(root, files)).values()].sort((a, b) => (a.path < b.path ? -1 : 1))
+      const records = [...(await scanAll(root, files.filter((file) => !isSyncConflictCopy(file)))).values()].sort((a, b) => (a.path < b.path ? -1 : 1))
       // A card's ID names the card (YAZ-5030), in a card file or in a page; IDs come from one counter, so a page's own ID is never a card's.
       const resolveCard = makeCardResolver(records, letters)
       // Each id with the title (YAZ-2420 🔒 D14) and the real path of what it names now.

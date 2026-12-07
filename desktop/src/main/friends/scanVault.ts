@@ -31,6 +31,7 @@ import type { FriendVault } from '@shared/friendStatsFormat'
 import { IDS_FILE, idsAnswer } from '@shared/pageId'
 import { REVIEW_SETTINGS_FILE, sanitizeReviewSettings } from '@shared/reviews'
 import { readVaultSection, VAULT_SETTINGS_FILE } from '@shared/vaultSettings'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { FOLDER_SETTINGS_FILE, MAX_FILE_BYTES, VAULT_CONFIG_DIR } from '@shared/types'
 import { atomicWrite } from '../fs/fsUtils'
 import { CACHE_VERSION, cacheFile } from '../vaultIndex/cache'
@@ -130,7 +131,7 @@ async function walkOwn(dir: string, out: string[], top: boolean): Promise<void> 
         if (isSkipped(e.name) && !(e.isFile() && e.name === FOLDER_SETTINGS_FILE)) return
         const full = path.join(dir, e.name)
         if (e.isDirectory()) await walkOwn(full, out, false)
-        else if (e.isFile() && isMarkdown(e.name)) out.push(full)
+        else if (e.isFile() && isMarkdown(e.name) && !isSyncConflictCopy(e.name)) out.push(full)
       }),
     )
   } catch (err) {

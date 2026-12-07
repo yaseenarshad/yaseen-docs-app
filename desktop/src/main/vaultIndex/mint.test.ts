@@ -4,7 +4,7 @@ import { hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { IDS_FILE } from '@shared/pageId'
 import { VAULT_CONFIG_DIR } from '@shared/types'
-import { COUNT_DIR, MADE_DAYS, MADE_MAX, _actAs, _resetMint, highestFrom, countsOf, firstMac, highestNumber, initMint, macId, madeBy, makersOf, mintIds, vaultIds, type CountFile } from './mint'
+import { COUNT_DIR, MADE_DAYS, MADE_MAX, _actAs, _resetMint, highestFrom, countsOf, highestNumber, initMint, macId, macRank, madeBy, makersOf, mintIds, vaultIds, type CountFile } from './mint'
 
 // The door (YAZ-2677 D4, R13 to R21): one count file for each Mac, the next number of the vault.
 // Scenario record section C (S27 to S40). Each "Mac" here is one app data folder.
@@ -340,11 +340,17 @@ describe('the first Mac, and the Macs that gave a number (R22, R23, R33)', () =>
   const T = (time: string) => `2026-10-09T${time}:00.000Z`
   const NOW = Date.parse(T('12:00'))
 
-  it('the first Mac has the oldest count file; of two made at one moment, the Mac ID that is first in order; a vault with no count file has none', () => {
-    expect(firstMac(new Map())).toBeUndefined()
-    expect(firstMac(new Map([['bbb', count(T('10:07'))], ['zzz', count(T('09:00'))], ['aaa', count(T('11:00'))]]))).toBe('zzz')
-    expect(firstMac(new Map([['bbb', count(T('09:00'))], ['aaa', count(T('09:00'))]]))).toBe('aaa')
-    expect(firstMac(new Map([['only', count(T('09:00'))]]))).toBe('only')
+  it('macRank orders known Macs by oldest count file, tie-breaks by Mac ID, and puts unranked Macs behind all known Macs (at least rank 1)', () => {
+    expect(macRank({ me: 'solo', files: new Map() })).toEqual({ rank: 1, known: false })
+    const three = new Map([['bbb', count(T('10:07'))], ['zzz', count(T('09:00'))], ['aaa', count(T('11:00'))]])
+    expect(macRank({ me: 'zzz', files: three })).toEqual({ rank: 0, known: true })
+    expect(macRank({ me: 'bbb', files: three })).toEqual({ rank: 1, known: true })
+    expect(macRank({ me: 'aaa', files: three })).toEqual({ rank: 2, known: true })
+    expect(macRank({ me: 'newmac000001', files: three })).toEqual({ rank: 3, known: false })
+    const tied = new Map([['bbb', count(T('09:00'))], ['aaa', count(T('09:00'))]])
+    expect(macRank({ me: 'aaa', files: tied })).toEqual({ rank: 0, known: true })
+    expect(macRank({ me: 'bbb', files: tied })).toEqual({ rank: 1, known: true })
+    expect(macRank({ me: 'only', files: new Map([['only', count(T('09:00'))]]) })).toEqual({ rank: 0, known: true })
   })
 
   it('the Macs that hold a number in `made`, the one that gave it first in front; a run holds each number from its first to its last', () => {
@@ -381,25 +387,39 @@ describe('the first Mac, and the Macs that gave a number (R22, R23, R33)', () =>
     const proId = await macId()
     onMac(air)
     expect((await countsOf(root)).me).not.toBe(proId)
-    // The Air gave no number here yet: it has no count file, and the Pro is the first Mac.
+    // The Air gave no number here yet: it has no count file, and ranks behind the Pro (rank 1, unknown).
     expect([...(await countsOf(root)).files.keys()]).toEqual([proId])
-    expect(firstMac((await countsOf(root)).files)).toBe(proId)
+    expect(macRank(await countsOf(root))).toEqual({ rank: 1, known: false })
     await mintIds(root, 1)
-    const { me, files } = await countsOf(root)
+    const counts = await countsOf(root)
+    const { me, files } = counts
     expect([...files.keys()].sort()).toEqual([me, proId].sort())
-    expect(firstMac(files)).toBe(proId)
+    expect(macRank(counts)).toEqual({ rank: 1, known: true })
+    expect(macRank({ me: proId, files })).toEqual({ rank: 0, known: true })
     // A count file that did not change is not parsed again: the door hands out what it holds.
     expect((await countsOf(root)).files.get(proId)).toBe(files.get(proId))
     await writeFile(path.join(countDir(), `${proId}.json`), JSON.stringify({ name: 'x', since: '2020-01-01T00:00:00.000Z', last: 2, made: [] }))
     expect((await countsOf(root)).files.get(proId)).toEqual({ name: 'x', since: '2020-01-01T00:00:00.000Z', last: 2, made: [] })
   })
 
-  it('a count file with `last: 0` is a Mac that gave no number yet: it is read, and it can be the first Mac', async () => {
+  it('a count file with `last: 0` is a Mac that gave no number yet: it is read, and it can be rank 0', async () => {
     await mkdir(countDir(), { recursive: true })
     await writeFile(path.join(countDir(), `${await macId()}.json`), JSON.stringify({ name: 'first', since: '2020-01-01T00:00:00.000Z', last: 0, made: [] }))
-    expect(firstMac((await countsOf(root)).files)).toBe(await macId())
+    expect(macRank(await countsOf(root))).toEqual({ rank: 0, known: true })
     expect(await mintIds(root, 1)).toEqual(['YAZ-1'])
     expect((await countOf()).since).toBe('2020-01-01T00:00:00.000Z')
+  })
+
+  it('ignores conflicted and non-Mac JSON files in `.yaseendocs/ids/` (YAZ-6828)', async () => {
+    await mintIds(root, 2)
+    const myMac = await macId()
+    const raw = await readFile(path.join(countDir(), `${myMac}.json`), 'utf8')
+    await writeFile(path.join(countDir(), `${myMac} (conflict Mac-B, 2026-12-07).json`), raw)
+    await writeFile(path.join(countDir(), 'stray.json'), JSON.stringify({ name: 'stray', since: '2019-01-01T00:00:00.000Z', last: 999, made: [{ from: 1, to: 2, at: new Date().toISOString() }] }))
+    const counts = await countsOf(root)
+    expect([...counts.files.keys()]).toEqual([myMac])
+    expect(macRank(counts)).toEqual({ rank: 0, known: true })
+    expect(makersOf(counts.files, 1, Date.now()).map((m) => m.mac)).toEqual([myMac])
   })
 
   it('two vault folders can stand for two Macs in one test: each has its own Mac ID and its own count file', async () => {

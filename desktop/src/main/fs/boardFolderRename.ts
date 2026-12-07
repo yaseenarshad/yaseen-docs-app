@@ -14,6 +14,7 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { picturesFolderOf, picturesFolderOutside, picturesOut, serializeBoard, withPicturesOut } from '@shared/drawingAssets'
 import { isDrawing } from '@shared/fileKind'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { BOARDS } from './boardDocument'
 import { readBoardHead } from './boardHead'
 import { readBoundedRegularFile } from './boundedRead'
@@ -35,7 +36,7 @@ export async function renameBoardFolders(root: string, oldPath: string, newPath:
   const to = relOf(root, newPath) ?? path.resolve(newPath)
   const written: string[] = []
   for await (const { full, name } of vaultFiles(root)) {
-    if (!isDrawing(name)) continue
+    if (!isDrawing(name) || isSyncConflictCopy(full)) continue
     const block = (await readBoardHead(full).catch(() => null))?.block
     const folder = picturesFolderOf(block)
     if (folder === null || picturesFolderOutside(folder) || !picturesOut(block)) continue

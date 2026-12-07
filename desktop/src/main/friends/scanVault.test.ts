@@ -181,4 +181,17 @@ describe('the cheap read gives the cards of the live index (YAZ-5390)', () => {
     expect(cache).not.toContain('Q 0')
     expect(cache).not.toContain('# Page')
   }, 60_000)
+
+  it('skips sync conflict copies so closed-vault Friends counts and daily streaks are never doubled or broken (YAZ-6828)', async () => {
+    const root = await vault('cards-conflict', 2)
+    await writeFile(
+      path.join(root, 'Page 0 (conflict Mac-B, 2026-12-07).md'),
+      `\`\`\`card\nQ 0\n\`\`\`\n<!-- card: WIKI-1, 2026-11-10T10:00:00.000Z good 4s -->\n`,
+    )
+    const packed = await scanVaultForCount(root)
+    expect(packed.pages.flatMap((p) => p.cards ?? []).map((c) => c.id).sort()).toEqual(['WIKI-1', 'WIKI-2'])
+    const stats = friendStats([packed], NOW)
+    expect(stats.totals.cards).toBe(2)
+    expect(stats.totals.dueLeft).toBe(0)
+  })
 })

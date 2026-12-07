@@ -57,7 +57,7 @@ import { watchSelectionColour } from './selectionColour'
 import { registerSelectionColourIpc } from './ipc/selectionColour'
 import { appZoomFactor, subscribeAppZoom } from './appZoom'
 import { APP_NAME, STATE_FILE, applyUserDataOverride } from './userData'
-import { flushDiaries, flushIndexCache, initIndexCache } from './vaultIndex'
+import { flushDiaries, flushIndexCache, initIndexCache, notifyIndexWake } from './vaultIndex'
 import { initMint, macId } from './vaultIndex/mint'
 import { createWindowManager, type RestoreTarget } from './windows'
 import { focusSingleWindow } from './singleWindowFocus'
@@ -1015,7 +1015,11 @@ app.whenReady().then(() => {
   // YAZ-1081 D3: a lid that just opened is the other "the world moved on while you were away"
   // moment, and the machine that edited the vault meanwhile is usually the other one. Wired here
   // rather than at module scope because powerMonitor is only safe to touch after `ready`.
-  powerMonitor.on('resume', () => sync.notifyWake())
+  // YAZ-6828: also defer queued background ID waits on resume so Wi-Fi and sync pull before stamping.
+  powerMonitor.on('resume', () => {
+    notifyIndexWake()
+    sync.notifyWake()
+  })
   powerMonitor.on('unlock-screen', () => sync.notifyWake())
   // The 1.0.15 heading styles move once into the vaults (YAZ-3066 D11). Before `restore`, which
   // drops the windows a launch does not bring back: every vault of the last session gets its copy.

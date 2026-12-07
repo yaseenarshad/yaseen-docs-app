@@ -112,6 +112,7 @@ import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from '@shared/reviews'
 import type { CardReview } from '@shared/cardLine'
 import { CardPreviewHost, useCardPreview, type PreviewScope } from '../tabs/cardPreview'
 import { isCardFileContent } from '@shared/cardFileFormat'
+import { isSyncConflictCopy, originalCandidatesOfSyncConflictCopy } from '@shared/syncConflict'
 import { CardFileNotice } from './CardFileNotice'
 
 /**
@@ -492,12 +493,35 @@ function MarkdownEditor({ inFolderPage = false, drawingSettings, canvasPanel, on
   const [noLongerCard, setNoLongerCard] = useState<{ from: FileResponse; file: FileResponse } | null>(null)
   const wasCard = noLongerCard !== null && noLongerCard.from === read
   const file = wasCard ? noLongerCard.file : read
-  const cardFile = useMemo(() => !inFolderPage && !wasCard && read !== null && isCardFileContent(read.content), [inFolderPage, wasCard, read])
+  const conflictCopy = !inFolderPage && isSyncConflictCopy(path)
+  const originalPath = useSyncExternalStore(wikilinks.subscribe, () => {
+    if (!conflictCopy) return null
+    const candidates = originalCandidatesOfSyncConflictCopy(path)
+    if (candidates.length === 0) return null
+    for (const candidate of candidates) {
+      const want = candidate.toLowerCase()
+      const hit =
+        wikilinks.records.find((r) => r.path.toLowerCase() === want)?.path ??
+        wikilinks.folders.find((f) => f.path.toLowerCase() === want)?.path
+      if (hit !== undefined) return hit
+    }
+    return null
+  })
+  const cardFile = useMemo(() => !inFolderPage && !wasCard && !conflictCopy && read !== null && isCardFileContent(read.content), [inFolderPage, wasCard, conflictCopy, read])
   const toPage = useCallback((next: FileResponse) => read !== null && setNoLongerCard({ from: read, file: next }), [read])
   const content = (
     <>
       {state.status === 'loading' && file === null && <p className="editor-msg">Loading…</p>}
       {state.status === 'error' && <p className="editor-msg editor-msg--error">{state.message}</p>}
+      {conflictCopy && (
+        <CardFileNotice text="Sync conflict copy — IDs, links, and cards stay on the original file.">
+          {originalPath !== null && onOpenFile !== undefined && (
+            <button type="button" onClick={() => onOpenFile(originalPath)}>
+              Open original
+            </button>
+          )}
+        </CardFileNotice>
+      )}
       {wasCard && <CardFileNotice text="This file is no longer a card file." />}
       {file !== null && cardFile && (
         <Suspense fallback={null}>

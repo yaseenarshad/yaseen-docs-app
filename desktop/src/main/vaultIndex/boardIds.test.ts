@@ -223,4 +223,18 @@ describe('a copy of a board made in the app', () => {
     await copyEntry(at('Plan.excalidraw'), root, null)
     expect(await read('Plan copy.excalidraw')).toBe(boardWith('DEM-7'))
   })
+
+  it('a sync conflict copy of a board never steals the ID, forces a new ID on the real board, or mints an ID on save (YAZ-6828)', async () => {
+    await idVault()
+    const conflict = 'Plan (conflict Mac-B, 2026-12-07).excalidraw'
+    await seed('Plan.excalidraw', boardWith('DEM-7'))
+    await seed(conflict, boardWith('DEM-7'))
+    await opened()
+    expect(await boards()).toEqual([{ path: at('Plan.excalidraw'), id: 'DEM-7' }])
+    // Saving the real board keeps DEM-7 instead of minting a new ID.
+    expect((await saveDrawing({ root, path: 'Plan.excalidraw', json: scene(), newFiles: [] })).id).toBeUndefined()
+    expect((await blockOf('Plan.excalidraw')).id).toBe('DEM-7')
+    // Saving a conflict-copy board never mints a new ID either.
+    expect((await saveDrawing({ root, path: conflict, json: scene(), newFiles: [] })).id).toBeUndefined()
+  })
 })

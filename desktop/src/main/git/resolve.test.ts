@@ -525,3 +525,50 @@ describe('withLines (the append-only rule for `.git/info/attributes`)', () => {
     expect(withLines('a\n', ['a', 'b'])).toBe('a\nb\n')
   })
 })
+
+describe('YAZ-6828 W1 & W3: once-marker settlement and frontmatter page-id auto-merge', () => {
+  it('W1: auto-settles conflicting `.yaseendocs/once/*.json` timestamps without aborting sync', async () => {
+    const { a, b } = await twoMachines({ 'note.md': 'hello\n' })
+    await b.write('.yaseendocs/once/card-titles.json', '{"moved":"2026-12-07T10:00:00.000Z"}\n')
+    expect((await syncPass(b.root)).state).toBe('synced')
+    await a.write('.yaseendocs/once/card-titles.json', '{"moved":"2026-12-07T10:00:05.000Z"}\n')
+
+    const status = await syncPass(a.root)
+    expect(status.state).toBe('synced')
+    expect(a.read('.yaseendocs/once/card-titles.json')).toBe('{"moved":"2026-12-07T10:00:00.000Z"}\n')
+    expect(status.merged).toBeUndefined()
+  })
+
+  it('W3: auto-merges conflicting frontmatter `id:` lines when base had no vault ID and no other file links to mine', async () => {
+    const { a, b } = await twoMachines({
+      '.yaseendocs/ids.json': '{"enabled":true,"letters":"YAZ"}\n',
+      'agent.md': '# Spec\n\nLine 1\nLine 2\nLine 3\n',
+    })
+    await b.write('agent.md', '---\nid: YAZ-10\n---\n# Spec\n\nLine 1 remote\nLine 2\nLine 3\n')
+    expect((await syncPass(b.root)).state).toBe('synced')
+    await a.write('agent.md', '---\nid: YAZ-11\n---\n# Spec\n\nLine 1\nLine 2\nLine 3 local\n')
+
+    const status = await syncPass(a.root)
+    expect(status.state).toBe('synced')
+    expect(Object.keys(vault(a.root)).filter((k) => k.includes('conflict'))).toEqual([])
+    expect(a.read('agent.md')).toBe('---\nid: YAZ-10\n---\n# Spec\n\nLine 1 remote\nLine 2\nLine 3 local\n')
+  })
+
+  it('W3: refuses auto-merge and falls back to keep-both when another local file references mine’s dropped ID', async () => {
+    const { a, b } = await twoMachines({
+      '.yaseendocs/ids.json': '{"enabled":true,"letters":"YAZ"}\n',
+      'agent.md': '# Spec\n\nBody\n',
+    })
+    await b.write('agent.md', '---\nid: YAZ-10\n---\n# Spec\n\nBody\n')
+    expect((await syncPass(b.root)).state).toBe('synced')
+    await a.write('agent.md', '---\nid: YAZ-11\n---\n# Spec\n\nBody\n')
+    await a.write('index.md', '---\nid: YAZ-12\n---\nSee [[YAZ-11]].\n')
+
+    const status = await syncPass(a.root)
+    expect(status.state).toBe('synced')
+    const copies = Object.keys(vault(a.root)).filter((k) => k.includes('conflict'))
+    expect(copies).toHaveLength(1)
+    expect(a.read('agent.md')).toContain('id: YAZ-10')
+    expect(a.read(copies[0]!)).toContain('id: YAZ-11')
+  })
+})

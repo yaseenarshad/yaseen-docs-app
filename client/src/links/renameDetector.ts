@@ -19,6 +19,7 @@
  */
 import { fileKind } from '@shared/fileKind'
 import { titleOf } from '@shared/pageName'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { isFolderSettingsPath, type DiffFileStat, type IndexRecord } from '@shared/types'
 import { basename, stripExt } from '../lib/paths'
 
@@ -30,8 +31,8 @@ export interface RenameHypothesis {
 
 const sig = (f: DiffFileStat) => `${f.size}\u0000${f.mtime}`
 
-/** A markdown page, non-empty — the only files a hypothesis may involve. */
-const eligible = (f: DiffFileStat) => f.size > 0 && fileKind(f.path) === 'markdown' && !isFolderSettingsPath(f.path)
+/** A markdown page, non-empty, and never a sync conflict copy — the only files a hypothesis may involve. */
+const eligible = (f: DiffFileStat) => f.size > 0 && fileKind(f.path) === 'markdown' && !isFolderSettingsPath(f.path) && !isSyncConflictCopy(f.path)
 
 function bySignature(list: readonly DiffFileStat[]): Map<string, DiffFileStat[]> {
   const out = new Map<string, DiffFileStat[]>()

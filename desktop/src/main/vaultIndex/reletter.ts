@@ -6,6 +6,7 @@ import { rewriteIds, type IdChange } from '@shared/linkRewrite'
 import { cardFileId, cardFileTitle, isCardKind } from '@shared/cardFileFormat'
 import { PAGE_ID_KEY, canonicalPageId, isPageId, isNumberId, isOldId, lettersKept, lettersOwn, pageIdNumber, numberId, vaultPageId } from '@shared/pageId'
 import { TITLE_KEY, pageFileName, titleOf } from '@shared/pageName'
+import { isSyncConflictCopy } from '@shared/syncConflict'
 import { VAULT_CONFIG_DIR, isFolderSettingsPath, type IdsState, type IndexRecord, type RenameFileResponse } from '@shared/types'
 import { withSuppressedEdit } from '../fs/externalEditSuppress'
 import { readFile, writeFile } from '../fs/file'
@@ -133,7 +134,7 @@ async function rewriteFiles(root: string, files: readonly string[], change: (fil
 async function markdownFiles(root: string): Promise<string[]> {
   const files: string[] = []
   await walk(root, files).catch(() => undefined)
-  return ownOnly(files.sort(), idsOwnedBy(root))
+  return ownOnly(files.filter((f) => !isSyncConflictCopy(f)).sort(), idsOwnedBy(root))
 }
 
 // ---------- change letters ----------
@@ -205,6 +206,7 @@ export function idsStateOf(records: Iterable<IndexRecord>, letters: readonly str
   }
   const state: IdsState = { letters: letters[0], pages: 0, stale: 0, old: 0, unfinished }
   for (const r of records) {
+    if (isSyncConflictCopy(r.path)) continue
     const id = vaultPageId(r.id, letters)
     if (id === undefined) continue
     if (!isNumberId(id)) state.old++
@@ -256,7 +258,9 @@ export async function backfill(root: string, records: Iterable<IndexRecord>, let
   const pass = newPass()
   const all = [...records]
   const mine = idsOwnedBy(root)
-  const olds = (await ownOnly(all, (r) => mine(r.path))).filter((r) => isOldId(r.id) && r.frontmatterError === undefined).sort((a, b) => a.ctime - b.ctime || (a.path < b.path ? -1 : 1))
+  const olds = (await ownOnly(all, (r) => mine(r.path)))
+    .filter((r) => !isSyncConflictCopy(r.path) && isOldId(r.id) && r.frontmatterError === undefined)
+    .sort((a, b) => a.ctime - b.ctime || (a.path < b.path ? -1 : 1))
   const plan = await readPlan(root, letters)
   // Two pages with one old ID are a copy: the sweep gives one of them its own number afterwards.
   const fresh = [...new Set(olds.map((r) => r.id as string))].filter((id) => !plan.has(id))
