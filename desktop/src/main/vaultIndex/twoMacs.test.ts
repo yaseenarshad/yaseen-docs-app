@@ -12,12 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { IDS_FILE } from '@shared/pageId'
 import { pageFileName } from '@shared/pageName'
 import { FOLDER_SETTINGS_FILE, MAX_FILE_BYTES, VAULT_CONFIG_DIR, type WatchEvent } from '@shared/types'
 import { vaultFiles } from '../fs/testFixture'
 import { _resetIndexCache } from './cache'
 import { _resetDiary, flushDiaries } from './diary'
-import { CARD_MOVE_WAIT_MS, CARD_TITLES_MOVED, ID_WAIT_STEP_MS, _swept, sweepWaitMs } from './idSweep'
+import { CARD_MOVE_WAIT_MS, CARD_TITLES_MOVED, ID_WAIT_STEP_MS, _swept, restoreFolderId, sweepWaitMs } from './idSweep'
 import { _evict, _evictAll, _setIdleMs, checkDuplicates, flushIndexCache, getIndex, giveIdsNow, initIndexCache, notifyIndexWake, onIdFixes, saveIdsAnswer } from './index'
 import { COUNT_DIR, _actAs, countsOf, macId, mintIds, type CountFile } from './mint'
 
@@ -1111,13 +1112,28 @@ describe('YAZ-6828: 3+ Macs staggered turn-taking, sleep-wake guard, cardWaits, 
     await write(air, 'plain.md', '---\nid: YAZ-60\n---\nhello\n')
     await expect(read(air, CARD_TITLES_MOVED)).rejects.toThrow()
 
-    // W2: Rank 0 does not resurrect .folder.md in a folder containing only .DS_Store.
+    // W2: Rank 0 does not resurrect .folder.md in an empty folder (git unlink-before-rmdir race, YAZ-6841)
+    // or a folder containing only .DS_Store.
+    const emptyDir = await makeFolder(pro, 'Emptying')
+    await rm(path.join(pro.root, emptyDir.page))
+    await rm(path.join(pro.root, 'Emptying', FOLDER_SETTINGS_FILE))
+    await pump(pro)
+    expect(await has(pro, `Emptying/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+
     const clients = await makeFolder(pro, 'Clients')
     await rm(path.join(pro.root, clients.page))
     await writeFile(path.join(pro.root, 'Clients', '.DS_Store'), 'junk')
     await rm(path.join(pro.root, 'Clients', FOLDER_SETTINGS_FILE))
     await pump(pro)
     expect(await has(pro, `Clients/${FOLDER_SETTINGS_FILE}`)).toBe(false)
+
+    // W2: Rank 0 does not restore .folder.md inside a nested vault (idsOwnedBy guard).
+    await mkdir(path.join(pro.root, 'Nested', VAULT_CONFIG_DIR), { recursive: true })
+    await writeFile(path.join(pro.root, 'Nested', VAULT_CONFIG_DIR, IDS_FILE), JSON.stringify({ enabled: false }))
+    await mkdir(path.join(pro.root, 'Nested', 'Sub'), { recursive: true })
+    await writeFile(path.join(pro.root, 'Nested', 'Sub', 'note.md'), '# Note\n')
+    await restoreFolderId(pro.root, path.join(pro.root, 'Nested', 'Sub', FOLDER_SETTINGS_FILE), 'YAZ-999')
+    expect(await has(pro, `Nested/Sub/${FOLDER_SETTINGS_FILE}`)).toBe(false)
 
     // W2: Rank 1 (Air) does not immediately resurrect a deleted .folder.md.
     const docs = await makeFolder(pro, 'Docs')

@@ -88,6 +88,7 @@ import { useFile } from '../hooks/useFile'
 import type { WatchSource } from '../hooks/useWatch'
 import { BacklinksSection } from '../links/BacklinksSection'
 import { isVaultRoot, pageLabel, usePathTitles, useTreeKind, type PathTitles } from '../lib/pageLabel'
+import { dirname } from '../lib/paths'
 import { namingTab } from '../lib/focusHandoff'
 import { flushRenamedPath, takeRenameBuffer } from '../lib/renameContinuity'
 import { isAnnouncedWrite, onTwinSave } from '../lib/twinEditors'
@@ -500,10 +501,11 @@ function MarkdownEditor({ inFolderPage = false, drawingSettings, canvasPanel, on
     if (candidates.length === 0) return null
     for (const candidate of candidates) {
       const want = candidate.toLowerCase()
-      const hit =
-        wikilinks.records.find((r) => r.path.toLowerCase() === want)?.path ??
-        wikilinks.folders.find((f) => f.path.toLowerCase() === want)?.path
-      if (hit !== undefined) return hit
+      const pageHit = wikilinks.records.find((r) => r.path.toLowerCase() === want)?.path
+      if (pageHit !== undefined) return pageHit
+      // Folder tabs open by directory path (`EditorBody` `inTree === 'dir'`), not the hidden `.folder.md` file (YAZ-6839).
+      const folderHit = wikilinks.folders.find((f) => f.path.toLowerCase() === want)?.path
+      if (folderHit !== undefined) return dirname(folderHit)
     }
     return null
   })

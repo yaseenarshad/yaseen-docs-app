@@ -3543,7 +3543,7 @@ describe('sync conflict copy banner (YAZ-6828 W4)', () => {
     expect(openFile).toHaveBeenCalledWith(originalPath)
   })
 
-  it('resolves a hidden .folder.md original sibling for folder conflict copies', async () => {
+  it('resolves a hidden .folder.md original sibling to its directory path so Open original opens FolderView (YAZ-6839)', async () => {
     const wikilinks = createWikilinkResolveSource()
     const folderOrig = '/vault/Projects/.folder.md'
     wikilinks.update(() => null, [], [idxRec(folderOrig)])
@@ -3555,7 +3555,7 @@ describe('sync conflict copy banner (YAZ-6828 W4)', () => {
     const btn = el.querySelector<HTMLButtonElement>('.card-file-notice button')
     expect(btn?.textContent).toBe('Open original')
     act(() => btn!.click())
-    expect(openFile).toHaveBeenCalledWith(folderOrig)
+    expect(openFile).toHaveBeenCalledWith('/vault/Projects')
   })
 
   it('opens a card-file sync conflict copy in the plain Markdown editor instead of CardFileView', async () => {

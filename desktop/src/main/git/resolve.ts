@@ -21,7 +21,7 @@ import { ICONS_FILE, mergeIconsFile } from '@shared/vaultIcons'
 import { atomicWrite } from '../fs/fsUtils'
 import { mergeSharesFile, SHARES_FILE } from '../share/shareLinks'
 import { vaultIds } from '../vaultIndex/mint'
-import { walk } from '../vaultIndex/scan'
+import { idsOwnedBy, walk } from '../vaultIndex/scan'
 import { git, zList } from './exec'
 import { FRIENDS_LIST } from './friendsListRule'
 
@@ -262,11 +262,18 @@ const isOnceMarker = (rel: string): boolean => {
 }
 
 /**
- * Checks whether any other Markdown file in `root` references `droppedId` (in current or former vault letters),
- * so W3 `planPageIdMerge` never silently breaks an offline link created before sync. Fails closed (returns true)
- * if walking or reading a file fails.
+ * Checks whether any other Markdown file in `root` (in the paused working tree OR in un-replayed local commits at
+ * `ORIG_HEAD`, YAZ-6840) references `droppedId` (in current or former vault letters), so W3 `planPageIdMerge` never
+ * silently breaks an offline link created before sync. Fails closed (returns true) if walking, reading, or git lookup fails.
  */
-async function anyVaultFileMentionsId(root: string, selfAbs: string, droppedId: string, letters: readonly string[]): Promise<boolean> {
+async function anyVaultFileMentionsId(
+  bin: string,
+  root: string,
+  rel: string,
+  selfAbs: string,
+  droppedId: string,
+  letters: readonly string[],
+): Promise<boolean> {
   const num = pageIdNumber(droppedId)
   const spellings =
     num === undefined
@@ -294,6 +301,23 @@ async function anyVaultFileMentionsId(root: string, selfAbs: string, droppedId: 
     )
     if (hits.some(Boolean)) return true
   }
+  // Check un-replayed local commits in ORIG_HEAD so a link written in Commit 2 is still visible while rebasing Commit 1.
+  const grepArgs = ['grep', '-I', '-F', '-i', '-l', '-z', ...spellings.flatMap((s) => ['-e', s]), 'ORIG_HEAD', '--', '*.md', '*.markdown']
+  const grepped = await git(bin, root, grepArgs).catch(() => null)
+  if (grepped === null || (grepped.code !== 0 && grepped.code !== 1)) return true
+  if (grepped.code === 0) {
+    const prefix = 'ORIG_HEAD:'
+    const matchedRels = grepped.stdout
+      .split('\0')
+      .filter((entry) => entry !== '')
+      .map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry))
+      .filter((entry) => entry !== rel && !isSyncConflictCopy(entry))
+    for (const matchRel of matchedRels) {
+      const shown = await git(bin, root, ['show', `ORIG_HEAD:${matchRel}`]).catch(() => null)
+      if (shown === null || shown.code !== 0) return true
+      if (pattern.test(shown.stdout)) return true
+    }
+  }
   return false
 }
 
@@ -310,11 +334,10 @@ async function settle(bin: string, root: string, rel: string, copies: Map<string
     return { staged: [rel], report: null }
   }
   // YAZ-6828 W1: one-time migration markers (`.yaseendocs/once/*.json`) only record a completion timestamp;
-  // keep GitHub's version so concurrent marker writes never abort built-in sync.
+  // keep GitHub's version (including deletion when `theirs === null`) so concurrent marker writes never abort built-in sync.
   if (isOnceMarker(rel)) {
-    const kept = theirs ?? mine
-    if (kept === null) await rm(abs(root, rel), { force: true })
-    else await atomicWrite(abs(root, rel), kept)
+    if (theirs === null) await rm(abs(root, rel), { force: true })
+    else await atomicWrite(abs(root, rel), theirs)
     return { staged: [rel], report: null }
   }
   // A board or page deleted on one side, edited on the other: the edit stays (S11). Nothing to tell anyone.
@@ -338,10 +361,11 @@ async function settle(bin: string, root: string, rel: string, copies: Map<string
       // adopt `theirs`'s ID so git merges cleanly — only when no other local file references `mine`'s dropped ID.
       let tText = theirs.toString('utf8')
       let mText = mine.toString('utf8')
+      const selfAbs = abs(root, rel)
       const ids = await vaultIds(root).catch(() => null)
-      if (ids?.answer === true) {
+      if (ids?.answer === true && (await idsOwnedBy(root)(selfAbs).catch(() => false))) {
         const planned = planPageIdMerge(b, tText, mText, ids.letters)
-        if (planned !== null && !(await anyVaultFileMentionsId(root, abs(root, rel), planned.droppedId, ids.letters))) {
+        if (planned !== null && !(await anyVaultFileMentionsId(bin, root, rel, selfAbs, planned.droppedId, ids.letters))) {
           tText = planned.theirs
           mText = planned.mine
         }

@@ -14,9 +14,11 @@ import type { IndexRecord } from './types'
 
 /**
  * `<anything> (conflict[ <host>], <YYYY-MM-DD>[ <n>])` and an optional extension at the end of a path.
- * Allows parenthesized macOS mDNS hostnames such as `MacBook Pro (2)`.
+ * Allows parenthesized macOS mDNS hostnames such as `MacBook Pro (2)` in strictly linear O(n) time (no nested
+ * overlapping quantifiers — YAZ-6838).
  */
-const CONFLICT_COPY_RE = / \(conflict(?: (?:[^()/\\]+|\([^()/\\]*\))+)?, \d{4}-\d{2}-\d{2}(?: \d+)?\)(\.[^./\\]+)?$/
+const CONFLICT_COPY_RE =
+  / \(conflict(?: (?:[^()/\\]+|\([^()/\\]*\)[^()/\\]*)(?:\([^()/\\]*\)[^()/\\]*)*)?, \d{4}-\d{2}-\d{2}(?: \d+)?\)(\.[^./\\]+)?$/
 
 /** Is the file at `p` (a path or a file name) a sync conflict copy, by its name? */
 export const isSyncConflictCopy = (p: string): boolean => CONFLICT_COPY_RE.test(p)
@@ -46,10 +48,16 @@ export function originalCandidatesOfSyncConflictCopy(p: string): string[] {
 
 /**
  * Plain-file index projection for a sync conflict copy (YAZ-6828): keeps the file visible in the sidebar, searchable
- * by filename, and openable in the editor, while stripping its `id`, `cards`, `kind`, `inlineDrawings`, `aliases`,
- * `links`, and `embeds` so real files always own IDs, links, Review Inbox, Friends stats, and rename rewrites.
+ * by filename, and openable in the editor, while stripping its `id`, `cards`, `kind`, `inlineDrawings`, `also_in`,
+ * `aliases`, `links`, and `embeds` so real files always own IDs, links, folder shortcuts, Review Inbox, Friends stats,
+ * and rename rewrites.
  */
 export function plainConflictRecord(r: IndexRecord): IndexRecord {
   const { id: _id, cards: _cards, kind: _kind, inlineDrawings: _inlineDrawings, ...rest } = r
-  return { ...rest, title: rest.basename, aliases: [], links: [], embeds: [] }
+  let properties = rest.properties
+  if ('also_in' in properties) {
+    const { also_in: _alsoIn, ...kept } = properties
+    properties = kept
+  }
+  return { ...rest, properties, title: rest.basename, aliases: [], links: [], embeds: [] }
 }

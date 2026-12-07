@@ -13,6 +13,16 @@ describe('syncConflict helpers (YAZ-5056, YAZ-6828)', () => {
     expect(isSyncConflictCopy('/v/Note.md')).toBe(false)
     expect(isSyncConflictCopy('/v/Note (draft, 2026-12-07).md')).toBe(false)
     expect(isSyncConflictCopy('/v/Note (conflict).md')).toBe(false)
+    expect(isSyncConflictCopy('/v/Note (conflict , 2026-12-07).md')).toBe(false)
+    expect(isSyncConflictCopy('/v/Note (conflict (2), 2026-12-07).md')).toBe(true)
+  })
+
+  it('runs in linear time on non-matching filenames containing "(conflict " (YAZ-6838 ReDoS regression)', () => {
+    const start = performance.now()
+    expect(isSyncConflictCopy('/v/Meeting Notes (conflict resolution and negotiation strategy).md')).toBe(false)
+    expect(isSyncConflictCopy(`/v/Note (conflict ${'a'.repeat(500)}.md`)).toBe(false)
+    expect(isSyncConflictCopy(`/v/Note (conflict ${'(a)'.repeat(200)}.md`)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(100)
   })
 
   it('derives the original sibling path and hidden-dot candidate', () => {
@@ -42,12 +52,13 @@ describe('syncConflict helpers (YAZ-5056, YAZ-6828)', () => {
         ctime: 1000,
         mtime: 2000,
       },
-      '---\nid: YAZ-12\ntitle: Original Title\nkind: card\naliases: [AliasA]\n---\nSee [[YAZ-1]] and ![[YAZ-2]].\n\n```card\nFront\n---\nBack\n```\n<!-- card: YAZ-13 -->\n',
+      '---\nid: YAZ-12\ntitle: Original Title\nkind: card\naliases: [AliasA]\nalso_in: [YAZ-99]\n---\nSee [[YAZ-1]] and ![[YAZ-2]].\n\n```card\nFront\n---\nBack\n```\n<!-- card: YAZ-13 -->\n',
     )
     expect(raw.id).toBe('YAZ-12')
     expect(raw.kind).toBe('card')
     expect(raw.cards).toHaveLength(1)
     expect(raw.aliases).toEqual(['AliasA'])
+    expect(raw.properties.also_in).toEqual(['YAZ-99'])
     expect(raw.links).toContain('YAZ-1')
     expect(raw.embeds).toContain('YAZ-2')
 
@@ -56,6 +67,7 @@ describe('syncConflict helpers (YAZ-5056, YAZ-6828)', () => {
     expect(plain.cards).toBeUndefined()
     expect(plain.kind).toBeUndefined()
     expect(plain.inlineDrawings).toBeUndefined()
+    expect(plain.properties.also_in).toBeUndefined()
     expect(plain.aliases).toEqual([])
     expect(plain.links).toEqual([])
     expect(plain.embeds).toEqual([])

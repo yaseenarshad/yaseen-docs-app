@@ -764,11 +764,13 @@ describe('sweepIds, wired into the live index', () => {
     expect(await read('Made here', FOLDER_SETTINGS_FILE)).toBe(born)
   })
 
-  it('a `.folder.md` deleted while the app runs is written again holding the id it had; a folder deleted whole is given nothing', async () => {
+  it('a `.folder.md` deleted from a live folder while the app runs is written again holding the id it had; a folder deleted whole is given nothing (YAZ-6828 P15)', async () => {
     const ready = watcherReady()
     await getIndex(root)
     await ready
     await createDir({ path: at('Made here') }, await doorOf(root))
+    // Approved YAZ-6828 P15 / YAZ-6841 rule: empty directories are skipped so git unlink-before-rmdir never resurrects `.folder.md`.
+    await writeFile(at('Made here', 'child.md'), '# Child\n')
     const born = await idIn('Made here', FOLDER_SETTINGS_FILE)
     const listed = async () => (await getIndex(root)).folders.some((r) => r.folder === 'Made here' && r.id === born)
     await until(listed)

@@ -390,10 +390,14 @@ async function sweep(root: string, { records, among: events, knews, dirs: asked,
     const left = new Set([...needy.filter((w) => !going.includes(w)).map((w) => w.file), ...cardWork.filter((w) => !cardsGoing.includes(w)).map((w) => w.record.path)])
     for (const file of [...among.map((r) => r.path), ...dirs.map((dir) => path.join(dir, FOLDER_SETTINGS_FILE))]) if (!left.has(file)) waits.delete(file)
   }
-  // Clear cardWaits entries only once their page actually goes (prevents cardWaits <-> waits ping-pong on non-rank-0 Macs).
+  // Clear only the specific cardWaits entries whose cards actually go (prevents cardWaits <-> waits ping-pong
+  // without dropping another duplicate card's active CARD_MOVE_WAIT_MS window on the same page).
   if (cardWaits !== undefined) {
     for (const w of cardsGoing) {
-      for (const key of cardWaits.keys()) if (key.startsWith(`${w.record.path}\n`)) cardWaits.delete(key)
+      for (const fix of w.fixes) {
+        const id = own(fix.held ?? undefined)
+        if (id !== undefined) cardWaits.delete(`${w.record.path}\n${id}`)
+      }
     }
   }
   const cardCount = cardsGoing.reduce((n, w) => n + w.fixes.length, 0)
@@ -649,7 +653,7 @@ export const restoreFolderId = async (root: string, file: string, id: string): P
   if (answer !== true || vaultPageId(id, letters) === undefined) return
   if (!(await idsOwnedBy(root)(file))) return
   const entries = await readdir(path.dirname(file)).catch(() => null)
-  if (entries === null || (entries.length > 0 && entries.every((name) => name.startsWith('.')))) return
+  if (entries === null || entries.every((name) => name.startsWith('.'))) return
   if (sweepWaitMs(await countsOf(root)) > 0) return
   await createDurable(file, setFrontmatterProperty('', PAGE_ID_KEY, id)).catch(() => undefined)
 }

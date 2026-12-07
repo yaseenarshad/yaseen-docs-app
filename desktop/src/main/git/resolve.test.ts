@@ -571,4 +571,47 @@ describe('YAZ-6828 W1 & W3: once-marker settlement and frontmatter page-id auto-
     expect(a.read('agent.md')).toContain('id: YAZ-10')
     expect(a.read(copies[0]!)).toContain('id: YAZ-11')
   })
+
+  it('W3 (YAZ-6840): refuses auto-merge when a LATER un-replayed offline commit references mine’s dropped ID', async () => {
+    const { a, b } = await twoMachines({
+      '.yaseendocs/ids.json': '{"enabled":true,"letters":"YAZ"}\n',
+      'agent.md': '# Spec\n\nBody\n',
+    })
+    await b.write('agent.md', '---\nid: YAZ-10\n---\n# Spec\n\nBody\n')
+    expect((await syncPass(b.root)).state).toBe('synced')
+
+    // Offline Commit 1 stamps YAZ-11 on agent.md; Offline Commit 2 creates ref.md linking to [[YAZ-11]].
+    await a.write('agent.md', '---\nid: YAZ-11\n---\n# Spec\n\nBody\n')
+    await a.git('add', '-A')
+    await a.git('commit', '-m', 'offline stamp')
+    await a.write('ref.md', '---\nid: YAZ-12\n---\nSee [[YAZ-11]].\n')
+    await a.git('add', '-A')
+    await a.git('commit', '-m', 'offline link')
+
+    const status = await syncPass(a.root)
+    expect(status.state).toBe('synced')
+    const copies = Object.keys(vault(a.root)).filter((k) => k.includes('conflict'))
+    expect(copies).toHaveLength(1)
+    expect(a.read('agent.md')).toContain('id: YAZ-10')
+    expect(a.read(copies[0]!)).toContain('id: YAZ-11')
+    expect(a.read('ref.md')).toContain('[[YAZ-11]]')
+  })
+
+  it('W3 (YAZ-6840): skips auto-merge for a file owned by a nested vault with its own ids.json', async () => {
+    const { a, b } = await twoMachines({
+      '.yaseendocs/ids.json': '{"enabled":true,"letters":"YAZ"}\n',
+      'nested/.yaseendocs/ids.json': '{"enabled":false}\n',
+      'nested/page.md': '# Nested\n\nBody\n',
+    })
+    await b.write('nested/page.md', '---\nid: YAZ-10\n---\n# Nested\n\nBody\n')
+    expect((await syncPass(b.root)).state).toBe('synced')
+    await a.write('nested/page.md', '---\nid: YAZ-11\n---\n# Nested\n\nBody\n')
+
+    const status = await syncPass(a.root)
+    expect(status.state).toBe('synced')
+    const copies = Object.keys(vault(a.root)).filter((k) => k.includes('conflict'))
+    expect(copies).toHaveLength(1)
+    expect(a.read('nested/page.md')).toContain('id: YAZ-10')
+    expect(a.read(copies[0]!)).toContain('id: YAZ-11')
+  })
 })
