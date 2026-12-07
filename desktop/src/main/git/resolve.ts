@@ -302,7 +302,7 @@ async function anyVaultFileMentionsId(
     if (hits.some(Boolean)) return true
   }
   // Check un-replayed local commits in ORIG_HEAD so a link written in Commit 2 is still visible while rebasing Commit 1.
-  const grepArgs = ['grep', '-I', '-F', '-i', '-l', '-z', ...spellings.flatMap((s) => ['-e', s]), 'ORIG_HEAD', '--', '*.md', '*.markdown']
+  const grepArgs = ['grep', '-I', '-F', '-i', '-l', '-z', ...spellings.flatMap((s) => ['-e', s]), 'ORIG_HEAD', '--', ':(icase)*.md', ':(icase)*.markdown']
   const grepped = await git(bin, root, grepArgs).catch(() => null)
   if (grepped === null || (grepped.code !== 0 && grepped.code !== 1)) return true
   if (grepped.code === 0) {
