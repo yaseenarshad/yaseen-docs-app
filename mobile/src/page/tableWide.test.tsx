@@ -297,7 +297,7 @@ describe('YAZ-5658: Wide tables, the vault\'s (Settings) and the page\'s own (�
     return x
   }
   const mode = (x: Harness) => x.host.querySelector('.reader__body')!.getAttribute('data-wide-tables')
-  const choice = (x: Harness) => [...x.host.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map((r) => `${r.textContent?.trim()}${r.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)
+  const choice = (x: Harness) => [...x.host.querySelectorAll<HTMLElement>('[role="group"][aria-label="Wide tables on this page"] [role="menuitemradio"]')].map((r) => `${r.textContent?.trim()}${r.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)
 
   it('the vault\'s default: Same as Desktop; settings.json says Fit Screen: fit', async () => {
     h = await open('Day one', fakePort())

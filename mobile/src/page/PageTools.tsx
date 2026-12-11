@@ -8,6 +8,7 @@ import { useCopyPath } from '../screens/copyPath'
 import { Toast, useToast } from '../screens/Toast'
 import { MenuTitle, isCut } from './menuTitle'
 import type { PageFolds } from './folds'
+import type { MobilePageWidth } from '../store/pageWidthPref'
 import './find/pageTools.css'
 
 /**
@@ -63,6 +64,11 @@ export interface ToolsFor {
    * this page", three choices: Mobile Vault Default, Same as Desktop, Fit Screen; none: the phone cannot write this page.
    */
   wide?: { on: boolean | null; set(on: boolean | null): void } | null
+  /**
+   * YAZ-6848: device-local reading width for this page on wide screens (>= 720px; hidden below 720px via CSS).
+   * Stored in device-local browser storage (`pageWidthPref.ts`), never written to the vault or synced with Mac.
+   */
+  pageWidth?: { value: MobilePageWidth; set(next: MobilePageWidth): void } | null
 }
 
 /** YAZ-5658: the page's Wide tables choices, the page's own value each sets. */
@@ -70,6 +76,13 @@ const WIDE_CHOICES: { on: boolean | null; label: string }[] = [
   { on: null, label: 'Mobile Vault Default' },
   { on: false, label: 'Same as Desktop' },
   { on: true, label: 'Fit Screen' },
+]
+
+/** YAZ-6848: device-local Page width choices shown in ⋯ on wide screens (>= 720px). */
+const PAGE_WIDTH_CHOICES: readonly { value: MobilePageWidth; label: string }[] = [
+  { value: 'full', label: 'Full (Default)' },
+  { value: 'medium', label: 'Medium (900px)' },
+  { value: 'narrow', label: 'Narrow (640px)' },
 ]
 
 /** The Mac's fold-all icons (`FoldAllButton.tsx`'s shape): two chevrons up to collapse, down to expand. */
@@ -118,6 +131,10 @@ export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor
   const wide = (on: boolean | null) => {
     setMenu(false)
     if (file.wide?.on !== on) file.wide?.set(on)
+  }
+  const setPageWidth = (next: MobilePageWidth) => {
+    setMenu(false)
+    if (file.pageWidth?.value !== next) file.pageWidth?.set(next)
   }
   const { copyPath, layer } = useCopyPath()
   const copy = async () => {
@@ -198,6 +215,21 @@ export function usePageTools(host: RefObject<HTMLElement | null>, file: ToolsFor
                     <button key={c.label} type="button" role="menuitemradio" aria-checked={file.wide!.on === c.on} className="page-tools__item" onClick={() => wide(c.on)}>
                       <span aria-hidden="true" className="page-tools__icon">
                         {file.wide!.on === c.on ? '✓' : ''}
+                      </span>{' '}
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {menu && file.pageWidth != null && (
+                <div role="group" aria-label="Page width on this page" className="page-tools__wide-only">
+                  <div className="page-tools__label" aria-hidden="true">
+                    Page width on this page
+                  </div>
+                  {PAGE_WIDTH_CHOICES.map((c) => (
+                    <button key={c.value} type="button" role="menuitemradio" aria-checked={file.pageWidth!.value === c.value} className="page-tools__item" onClick={() => setPageWidth(c.value)}>
+                      <span aria-hidden="true" className="page-tools__icon">
+                        {file.pageWidth!.value === c.value ? '✓' : ''}
                       </span>{' '}
                       {c.label}
                     </button>

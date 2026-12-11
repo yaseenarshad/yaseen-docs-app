@@ -29,6 +29,17 @@
 .reader {
   overflow-wrap: anywhere;
 }
+/* YAZ-6848: device-local per-page reading width on wide screens (>= 720px); Full (default) spans 100% of `.screen`. */
+@media (min-width: 720px) {
+  .reader[data-page-width='medium'] {
+    max-width: 900px;
+    margin-inline: auto;
+  }
+  .reader[data-page-width='narrow'] {
+    max-width: 640px;
+    margin-inline: auto;
+  }
+}
 
 /* THE READING LOOK: the Mac's page on a small screen. Each value is the Mac's DEFAULT, under the Mac's own
    variable name, so that one setting moves the same thing on both:
@@ -681,6 +692,22 @@
 .reader .card {
   max-width: calc(var(--card-text-width, 100vw) + 34px);
 }
+/* YAZ-6848 (W1 + 3B): keep standalone CardView card, tucked strip, comment count, and Open page button aligned on wide screens. */
+.card-view {
+  position: relative;
+}
+.card-view:has(> .comments-count) > .card-resize-edge {
+  top: var(--tap);
+}
+@media (min-width: 720px) {
+  .card-view {
+    max-width: min(100%, var(--card-drag-w, min(720px, calc(var(--card-text-width, 100vw) + 34px))));
+    margin-inline: auto;
+  }
+  .card-view .card-view__card {
+    max-width: 100%;
+  }
+}
 
 /* YAZ-5904 Q2: a folded card side's line ("▸ Side 2", `cardFold.ts`) is a finger's target on the phone: the
    whole line, 44 px tall, across the card (an invisible box over the dashed line), with room above and below so it never
@@ -714,7 +741,7 @@
    copy of its heading at its slot, the shallower on top: the page's colour, opaque, the thin line under it (Search's
    stuck rows). Zero height and copies: nothing in the page moves when a heading sticks. */
 .reader__stuck {
-  --stuck-gutter: 16px;
+  --stuck-gutter: var(--screen-pad-x, 16px);
   position: sticky;
   top: -12px;
   z-index: 3;

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BG_DARK, BG_LIGHT, SPLASH_SCREENS, iconSvg, pngSize, splashFile, splashHtml } from './images'
+import { BG_DARK, BG_LIGHT, SPLASH_SCREENS, iconSvg, pngSize, splashFile, splashHtml, splashPixels } from './images'
 
 /**
  * Makes the icons and the splash pictures in `mobile/public/` (YAZ-5087). Run it again when the Mac's icon changes:
@@ -41,7 +41,7 @@ try {
   for (const [size, file] of [[180, 'apple-touch-icon'], [192, 'icon-192'], [512, 'icon-512'], [512, 'icon-maskable-512']] as const) draw(iconPage(icon, size), size, size, join(pub, `icons/${file}.png`))
   for (const s of SPLASH_SCREENS) {
     for (const [scheme, colour] of [['light', BG_LIGHT], ['dark', BG_DARK]] as const) {
-      const [w, h] = [s.width * s.ratio, s.height * s.ratio]
+      const [w, h] = splashPixels(s)
       draw(splashHtml(w, h, colour), w, h, join(pub, splashFile(s, scheme).slice(1)))
     }
   }

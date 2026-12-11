@@ -13,6 +13,7 @@ export function FirstDownload({ help }: { help: Help | null }) {
   const percent = progress === null || progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)
   return (
     <Frame title={vaultName(vault.repo)} gear>
+      <div className="narrow-screen">
       <h2 className="title">{app.unit('Downloading your pages')}</h2>
       <p className="lead">{vault.repo}</p>
       <div className="progress" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
@@ -27,6 +28,7 @@ export function FirstDownload({ help }: { help: Help | null }) {
           <ForwardButton forward={help.forward} />
         </div>
       )}
+      </div>
     </Frame>
   )
 }

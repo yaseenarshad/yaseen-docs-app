@@ -169,6 +169,14 @@
   background: var(--bg-side);
   font-size: 15px;
 }
+@media (min-width: 720px) {
+  .status-sheet__backdrop {
+    justify-content: center;
+  }
+  .status-sheet {
+    max-width: 640px;
+  }
+}
 
 .status-sheet p {
   margin: 0 0 10px;

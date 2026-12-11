@@ -65,6 +65,7 @@ export function Settings() {
 
   return (
     <Frame title="Settings" back={() => app.go({ type: 'back' })} tabs={app.phase === 'ready'}>
+      <div className="narrow-screen">
       <InstallHint />
       {/* YAZ-5659: Settings starts with the vaults; the build and Check for updates sit in About, GitHub last. */}
       <h2 className="section">Vaults</h2>
@@ -112,6 +113,7 @@ export function Settings() {
             Sign out and erase this phone
           </button>
         )}
+      </div>
       </div>
     </Frame>
   )

@@ -144,10 +144,12 @@ import { freePort } from './freePort'
  *  - the card's crumb (`#fixture=review-crumb`, `-deep`, `-bubble`, `-search`, YAZ-5713, YAZ-5714; `review-reveal`: the glow
  *    through a sync pass, a vault of 2,700 pages, YAZ-5714 round 2), light and dark, at 320, 375
  *    and 390 px: folded from the start, the page whole; the bubble inside the screen; Show in Search lands on the lit row.
- *  - a computer's browser tab (YAZ-5644), light and dark at 1280 x 800: the phone layout in a centred column of 640 px,
- *    every bar and the full-screen table inside it, no install hint; a phone (upright and on its side) keeps the full
- *    width. The install hint of a phone's tab at 320 and 375 px: one block above the sign-in (its first button: Sign in
- *    with GitHub, YAZ-5645; the token form has the same), How and ✕ 44 px taps.
+ *  - iPad and desktop browser tabs (YAZ-6848, superseding YAZ-5644's 640 px column), light and dark at 820 x 1180
+ *    (iPad portrait), 1180 x 820 (iPad landscape), and 1280 x 800 (desktop): full-width shell with zero side gutters,
+ *    full-width pages and full-screen tables, centered 720 px Review card/dock and Sign-in/Settings forms, no install
+ *    hint on desktop; a phone (upright and on its side) keeps the full width. The install hint of a phone's tab at 320
+ *    and 375 px: one block above the sign-in (its first button: Sign in with GitHub, YAZ-5645; the token form has the
+ *    same), How and ✕ 44 px taps.
  */
 
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -2194,35 +2196,62 @@ if (process.env.LAYOUT_SETTINGS !== 'no') {
   }
   await send('Emulation.setEmulatedMedia', { features: [] }, page)
 }
-// YAZ-5644: a computer's browser tab (`styles.css`): from 720 x 560 the phone layout is a centred column of 640 px, the
-// side colour around it, light and dark at 1280 x 800 (not a phone: no touch). Every bar, the sheet of a full-screen
-// table and the page sit inside the column; nothing scrolls sideways; no install hint on a computer. A phone (390 x 844)
-// and a phone on its side (844 x 390) keep the full width. Then the hint of a phone's tab (`sign-in-iphone`, at 320 and
-// 375 px): one short block at the top (at most 3 lines at 320 px), its How and ✕ 44 px taps inside the screen; How opens the steps; ✕ hides it.
+// YAZ-6848 (superseding YAZ-5644's 640 px column): on iPad (820 x 1180, 1180 x 820) and desktop (1280 x 800), the app
+// shell spans 100% viewport width with zero side gutters, light and dark. Pages and full-screen tables use the full
+// width; Review cards/dock and Sign-in/Settings forms center in a <= 720 px column; nothing scrolls sideways; no
+// install hint on a desktop browser. Phones (390 x 844, 844 x 390) keep the full width. Then the phone tab install hint.
 if (process.env.LAYOUT_DESKTOP !== 'no') {
   const COLUMN = `(() => {
     const r = (el) => el ? el.getBoundingClientRect() : null
     const body = r(document.body)
     const inside = (el) => { const b = r(el); return b === null || (b.left >= body.left - 0.5 && b.right <= body.right + 0.5) }
+    const centered = (q, max) => {
+      const b = r(document.querySelector(q))
+      if (!b) return null
+      return { width: Math.round(b.width), ok: b.width <= max + 1 && Math.abs(b.left - (innerWidth - b.right)) <= 2 }
+    }
+    const reader = r(document.querySelector('article.reader'))
+    const tableView = r(document.querySelector('.table-view'))
     const parts = ['.topbar', '.tabbar', '.screen', '.table-view', '.review__answers'].map((q) => document.querySelector(q)).filter(Boolean)
     return {
       width: Math.round(body.width), left: Math.round(body.left), right: Math.round(innerWidth - body.right),
       parts: parts.length, inside: parts.every(inside),
       side: getComputedStyle(document.documentElement).backgroundColor, bg: getComputedStyle(document.body).backgroundColor,
       wide: document.scrollingElement.scrollWidth > innerWidth + 1, hint: document.querySelector('section.install') !== null,
+      readerWidth: reader ? Math.round(reader.width) : null,
+      tableViewWidth: tableView ? Math.round(tableView.width) : null,
+      reviewCard: centered('.review__card', 720),
+      reviewDock: centered('.review__dock', 720),
+      narrowForm: centered('.narrow-screen', 720),
     }
   })()`
-  const SIDE = { light: 'rgb(246, 246, 247)', dark: 'rgb(38, 38, 38)' }
+  const WIDE_SIZES = [
+    ['ipad-portrait', 820, 1180, true],
+    ['ipad-landscape', 1180, 820, true],
+    ['desktop', 1280, 800, false],
+  ] as const
   for (const scheme of ['light', 'dark'] as const) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] }, page)
-    for (const name of ['sign-in', 'review-mochi', 'page', 'page-table-full', 'settings']) {
-      const file = await open(name, 1280, 800, false)
-      const shot = file.replace('.png', `-desktop-${scheme}.png`)
-      renameSync(file, shot)
-      const m = await evaluate(COLUMN)
-      const ok = m.width === 640 && Math.abs(m.left - m.right) <= 1 && m.parts >= 1 && m.inside && m.side === SIDE[scheme] && m.bg !== m.side && !m.wide && !m.hint
-      if (!ok) failed++
-      console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} desktop ${scheme} at 1280x800: column ${m.width} px, ${m.left} | ${m.right} px at the sides; ${m.parts} parts ${m.inside ? 'inside it' : 'OUTSIDE'}; sides ${m.side}, column ${m.bg}; ${m.wide ? 'SCROLLS SIDEWAYS' : 'nothing sideways'}; ${m.hint ? 'a HINT' : 'no hint'}  ${shot}`)
+    for (const [label, w, h, touch] of WIDE_SIZES) {
+      const screens = label === 'desktop' ? (['sign-in', 'review-mochi', 'page', 'page-table-full', 'settings'] as const) : (['page', 'review-mochi', 'settings'] as const)
+      for (const name of screens) {
+        const file = await open(name, w, h, touch)
+        const shot = file.replace('.png', `-${label}-${scheme}.png`)
+        renameSync(file, shot)
+        const m = await evaluate(COLUMN)
+        const shapeOk =
+          name === 'page'
+            ? m.readerWidth !== null && Math.abs(m.readerWidth - (w - 48)) <= 2
+            : name === 'page-table-full'
+              ? m.tableViewWidth === w
+              : name === 'review-mochi'
+                ? m.reviewCard?.ok === true && m.reviewDock?.ok === true
+                : m.narrowForm?.ok === true
+        const hintOk = label === 'desktop' ? !m.hint : true
+        const ok = m.width === w && m.left === 0 && m.right === 0 && m.parts >= 1 && m.inside && m.bg === m.side && !m.wide && hintOk && shapeOk
+        if (!ok) failed++
+        console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${label} ${scheme} at ${w}x${h}: body ${m.width} px (${m.left}|${m.right}); reader ${m.readerWidth ?? '-'}, table ${m.tableViewWidth ?? '-'}, card ${m.reviewCard?.width ?? '-'}, form ${m.narrowForm?.width ?? '-'}; ${m.wide ? 'SCROLLS SIDEWAYS' : 'nothing sideways'}  ${shot}`)
+      }
     }
   }
   await send('Emulation.setEmulatedMedia', { features: [] }, page)

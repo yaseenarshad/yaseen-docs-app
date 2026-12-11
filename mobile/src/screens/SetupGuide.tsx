@@ -15,6 +15,7 @@ export function SetupGuide() {
   const app = useApp()
   return (
     <Frame title="Set up your phone" back={() => app.go({ type: 'back' })}>
+      <div className="narrow-screen">
       <p className="lead">
         Yaseen Docs works with one GitHub account and one token. Give the token one permission: Contents.
       </p>
@@ -48,6 +49,7 @@ export function SetupGuide() {
         <li>{HOME_SCREEN.olderSafari}</li>
         <li>Open Yaseen Docs from the Home Screen, and connect your vault there. {HOME_SCREEN.apart.split(', so ')[0]}.</li>
       </ol>
+      </div>
     </Frame>
   )
 }

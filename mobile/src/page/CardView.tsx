@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { cardInContent, type CardAtPage } from '@client/review/cardRead'
 import { cardFileShape } from '@shared/cardFileFormat'
 import { splitFrontmatter } from '@shared/frontmatter'
@@ -23,6 +23,7 @@ import { shownText, useAnswers, useAnswersChanged } from '../cardMenu/useAnswers
 import { usePageCardMenu } from '../cardMenu/pageCardMenu'
 import { cardMoreButton } from '../cardMenu/moreButton'
 import { usePageTools } from './PageTools'
+import { useTransientCardWidth } from '../review/useCardWidthDrag'
 
 /** The strip is its own lazy chunk (with the properties rows): the first load's list of chunks stays as it was. */
 const CardStrip = lazy(() => import('./cardStrip/CardStrip').then((m) => ({ default: m.CardStrip })))
@@ -69,6 +70,9 @@ export default function CardView({ path, id }: { path: string; id: string }) {
   const [reads, setReads] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const host = useRef<HTMLDivElement>(null)
+  const cardScreen = useRef<HTMLElement | null>(null)
+  // YAZ-6848 (Decision 3B): desktop-parity transient left/right edge-drag resize on wide screens (>= 720px).
+  const cardDrag = useTransientCardWidth(host, cardScreen, `${vault}\n${path}\n${id}`, 24)
   const media = useVaultMedia()
   useMediaWatch(host, media)
   // Its tables get their widths and frame; a wide one opens full screen (⤢).
@@ -149,9 +153,24 @@ export default function CardView({ path, id }: { path: string; id: string }) {
     else setNotice(await openFile(media, tap.path))
   }
 
+  const cardViewStyle: CSSProperties | undefined =
+    look?.style !== undefined || cardDrag.width !== null
+      ? ({
+          ...look?.style,
+          ...(cardDrag.width !== null ? { '--card-drag-w': `${cardDrag.width}px` } : {}),
+        } as CSSProperties)
+      : undefined
+
   return (
     <Frame title={title} back={() => app.go({ type: 'back' })} gear tabs reader kind={isFile ? 'card-file' : 'card'} chip={fileId !== null && <PageIdChip id={fileId} path={path} />} tools={tools.button} notice={tools.bar} foot={<PageArrows data={data} at={{ kind: 'card', path, id }} go={app.go} noun="card" />}>
-      <article className="reader card-view" aria-label={label} style={look?.style}>
+      <article
+        ref={(el) => {
+          cardScreen.current = el?.closest<HTMLElement>('.screen') ?? el
+        }}
+        className="reader card-view"
+        aria-label={label}
+        style={cardViewStyle}
+      >
         {/* A card file's comment count, at the top right; a tap goes to its comments under the card. */}
         {isFile && typeof text === 'string' && <PageCommentsCount text={text} />}
         <h2 className="reader__title reader__title--same">
@@ -171,7 +190,7 @@ export default function CardView({ path, id }: { path: string; id: string }) {
         )}
         {text === null && <p className="muted">This card is not on the phone.</p>}
         {text !== undefined && text !== null && card === null && shape === null && <p className="muted">{`Missing card · ${id}`}</p>}
-        <div className="card card-view__card" ref={host} data-card-file={isFile ? '' : undefined} data-fold-scope={path} data-card-sides={(typeof text === 'string' ? readCardSides(text) : null) ?? undefined} hidden={card === null} onClick={(e) => void onTap(e)} />
+        <div className="card card-view__card" ref={host} hidden={card === null} data-card-file={isFile ? '' : undefined} data-fold-scope={path} data-card-sides={(typeof text === 'string' ? readCardSides(text) : null) ?? undefined} onClick={(e) => void onTap(e)} />
         {/* The Mac's strip, tucked under the card and closed: Reviews, Properties, Linked mentions (and a card
             file's Embedded in), each opening its drawer. Review off: none, as the Mac. */}
         {card !== null && data !== null && reviewOn && (
@@ -186,6 +205,12 @@ export default function CardView({ path, id }: { path: string; id: string }) {
         )}
         {/* A card FILE's comments (its front matter's), and its Comment button; a card in a page has none. */}
         {isFile && typeof text === 'string' && <PageComments path={path} text={text} noun="card file" />}
+        {card !== null && (
+          <>
+            <div className="card-resize-edge card-resize-edge--left" aria-hidden="true" onPointerDown={cardDrag.startDrag(-1)} onClick={(e) => e.stopPropagation()} />
+            <div className="card-resize-edge card-resize-edge--right" aria-hidden="true" onPointerDown={cardDrag.startDrag(1)} onClick={(e) => e.stopPropagation()} />
+          </>
+        )}
         {cardMenu}
       </article>
     </Frame>

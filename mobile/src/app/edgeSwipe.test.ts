@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDGE_PX, edgeSwipe, swipeIsOurs } from './edgeSwipe'
+import { BACK_MAX_PX, EDGE_PX, edgeSwipe, swipeIsOurs } from './edgeSwipe'
 
 /** A 390 px wide phone: a third is 130 px. */
 const phone = () => edgeSwipe(() => 390)
@@ -97,5 +97,25 @@ describe('YAZ-5435: the swipe from the left edge goes back', () => {
     expect(swipeIsOurs('ios-safari')).toBe(false)
     expect(swipeIsOurs('ios-other')).toBe(false)
     expect(swipeIsOurs('not-ios')).toBe(false)
+  })
+
+  it('YAZ-6848: wide iPad viewports cap slow-drag commit distance at BACK_MAX_PX (180 px)', () => {
+    const slowOnIpad = (distance: number) => {
+      const s = edgeSwipe(() => 1180)
+      let t = 0
+      s.start(5, 400, t)
+      for (let dx = 10; dx <= distance; dx += 10) {
+        t += 40
+        s.move(5 + dx, 400, t)
+      }
+      if (distance % 10 !== 0) {
+        t += 40
+        s.move(5 + distance, 400, t)
+      }
+      return s.end(t + 10)
+    }
+    expect(BACK_MAX_PX).toBe(180)
+    expect(slowOnIpad(179)).toBe('stay')
+    expect(slowOnIpad(180)).toBe('back')
   })
 })
