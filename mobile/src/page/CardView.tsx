@@ -70,10 +70,9 @@ export default function CardView({ path, id }: { path: string; id: string }) {
   const [reads, setReads] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const host = useRef<HTMLDivElement>(null)
-  const cardWrap = useRef<HTMLDivElement>(null)
   const cardScreen = useRef<HTMLElement | null>(null)
   // YAZ-6848 (Decision 3B): desktop-parity transient left/right edge-drag resize on wide screens (>= 720px).
-  const cardDrag = useTransientCardWidth(cardWrap, cardScreen, `${vault}\n${path}\n${id}`, 24)
+  const cardDrag = useTransientCardWidth(host, cardScreen, `${vault}\n${path}\n${id}`, 24)
   const media = useVaultMedia()
   useMediaWatch(host, media)
   // Its tables get their widths and frame; a wide one opens full screen (⤢).
@@ -191,11 +190,7 @@ export default function CardView({ path, id }: { path: string; id: string }) {
         )}
         {text === null && <p className="muted">This card is not on the phone.</p>}
         {text !== undefined && text !== null && card === null && shape === null && <p className="muted">{`Missing card · ${id}`}</p>}
-        <div ref={cardWrap} className="card-view__frame" hidden={card === null}>
-          <div className="card-resize-edge card-resize-edge--left" aria-hidden="true" onPointerDown={cardDrag.startDrag(-1)} onClick={(e) => e.stopPropagation()} />
-          <div className="card-resize-edge card-resize-edge--right" aria-hidden="true" onPointerDown={cardDrag.startDrag(1)} onClick={(e) => e.stopPropagation()} />
-          <div className="card card-view__card" ref={host} data-card-file={isFile ? '' : undefined} data-fold-scope={path} data-card-sides={(typeof text === 'string' ? readCardSides(text) : null) ?? undefined} onClick={(e) => void onTap(e)} />
-        </div>
+        <div className="card card-view__card" ref={host} hidden={card === null} data-card-file={isFile ? '' : undefined} data-fold-scope={path} data-card-sides={(typeof text === 'string' ? readCardSides(text) : null) ?? undefined} onClick={(e) => void onTap(e)} />
         {/* The Mac's strip, tucked under the card and closed: Reviews, Properties, Linked mentions (and a card
             file's Embedded in), each opening its drawer. Review off: none, as the Mac. */}
         {card !== null && data !== null && reviewOn && (
@@ -210,6 +205,12 @@ export default function CardView({ path, id }: { path: string; id: string }) {
         )}
         {/* A card FILE's comments (its front matter's), and its Comment button; a card in a page has none. */}
         {isFile && typeof text === 'string' && <PageComments path={path} text={text} noun="card file" />}
+        {card !== null && (
+          <>
+            <div className="card-resize-edge card-resize-edge--left" aria-hidden="true" onPointerDown={cardDrag.startDrag(-1)} onClick={(e) => e.stopPropagation()} />
+            <div className="card-resize-edge card-resize-edge--right" aria-hidden="true" onPointerDown={cardDrag.startDrag(1)} onClick={(e) => e.stopPropagation()} />
+          </>
+        )}
         {cardMenu}
       </article>
     </Frame>

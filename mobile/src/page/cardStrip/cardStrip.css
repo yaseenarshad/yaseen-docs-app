@@ -102,13 +102,9 @@
 }
 
 /* The card view: the strip tucks under the card box, as the Mac's card file tab and card window. */
-.card-view__frame:has(+ .card-reviews--strip),
 .card-view__card:has(+ .card-reviews--strip) {
   position: relative;
   z-index: 1;
-  margin-bottom: 0;
-}
-.card-view__frame:has(+ .card-reviews--strip) .card-view__card {
   margin-bottom: 0;
 }
 .card-view .phone-strip {

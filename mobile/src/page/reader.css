@@ -693,8 +693,11 @@
   max-width: calc(var(--card-text-width, 100vw) + 34px);
 }
 /* YAZ-6848 (W1 + 3B): keep standalone CardView card, tucked strip, comment count, and Open page button aligned on wide screens. */
-.card-view__frame {
+.card-view {
   position: relative;
+}
+.card-view:has(> .comments-count) > .card-resize-edge {
+  top: var(--tap);
 }
 @media (min-width: 720px) {
   .card-view {

@@ -66,7 +66,7 @@ export interface ToolsFor {
   wide?: { on: boolean | null; set(on: boolean | null): void } | null
   /**
    * YAZ-6848: device-local reading width for this page on wide screens (>= 720px; hidden below 720px via CSS).
-   * Stored in `localStorage` (`pageWidthPref.ts`), never written to the vault or synced with Mac.
+   * Stored in device-local browser storage (`pageWidthPref.ts`), never written to the vault or synced with Mac.
    */
   pageWidth?: { value: MobilePageWidth; set(next: MobilePageWidth): void } | null
 }

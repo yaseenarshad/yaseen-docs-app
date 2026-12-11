@@ -52,8 +52,10 @@ function useEdgeDrag(
       if (event.pointerType === 'mouse' && event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
+      const activeId = event.pointerId
+      const handle = event.currentTarget
       try {
-        event.currentTarget.setPointerCapture?.(event.pointerId)
+        handle.setPointerCapture?.(activeId)
       } catch {
         // Synthetic or jsdom pointer events may not support capture.
       }
@@ -63,24 +65,34 @@ function useEdgeDrag(
       const room = Math.max(CARD_MIN_WIDTH, box.clientWidth - 2 * sideMargin)
 
       const move = (e: PointerEvent) => {
+        if (e.pointerId !== activeId) return
         onWidthRef.current(clampCardWidth(start + side * 2 * (e.clientX - x0), room))
       }
-      const end = () => {
+      const finish = () => {
         window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', end)
-        window.removeEventListener('pointercancel', end)
+        window.removeEventListener('pointerup', onEnd)
+        window.removeEventListener('pointercancel', onEnd)
+        try {
+          handle.releasePointerCapture?.(activeId)
+        } catch {
+          // Capture may already have been released when pointer ended or element unmounted.
+        }
         document.body.classList.remove('card-width--sizing')
         setDragging(false)
         cleanupRef.current = null
       }
+      const onEnd = (e: PointerEvent) => {
+        if (e.pointerId !== activeId) return
+        finish()
+      }
 
       cleanupRef.current?.()
-      cleanupRef.current = end
+      cleanupRef.current = finish
       setDragging(true)
       document.body.classList.add('card-width--sizing')
       window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', end)
-      window.addEventListener('pointercancel', end)
+      window.addEventListener('pointerup', onEnd)
+      window.addEventListener('pointercancel', onEnd)
     },
     [cardRef, containerRef, sideMargin],
   )
