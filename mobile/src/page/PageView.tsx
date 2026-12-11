@@ -32,6 +32,7 @@ import { FIT_TABLES_KEY, STICKY_HEADINGS_KEY } from '../comments/settingWrite'
 import { stickHeadings } from './stickyHeadings'
 import { attachFolds, revealFolds, type PageFolds } from './folds'
 import { moveFolds, readFolds, writeFolds } from '../store/foldPref'
+import { movePageWidth, readPageWidth, writePageWidth, type MobilePageWidth } from '../store/pageWidthPref'
 import { PageComments, PageCommentsCount, useCommentsPort } from './comments/PageComments'
 import { hasUnsentDraft } from './comments/unsentDrafts'
 import { useTaskTicks } from './taskTicks'
@@ -167,9 +168,25 @@ export default function PageView({ path: opened, at, heading }: { path: string; 
       setFoldsNow(null)
     }
   }, [vault, path, title, foldingOn])
+  // YAZ-6848: device-local reading width for this page (default full; never synced with Mac).
+  const [pageWidthState, setPageWidthState] = useState<{ key: string; value: MobilePageWidth }>(() => ({ key: `${vault}\n${path}`, value: readPageWidth(vault, path) }))
+  const pageWidthKey = `${vault}\n${path}`
+  const pageWidthValue = pageWidthState.key === pageWidthKey ? pageWidthState.value : readPageWidth(vault, path)
+  const changePageWidth = (next: MobilePageWidth) => {
+    writePageWidth(vault, path, next)
+    setPageWidthState({ key: pageWidthKey, value: next })
+  }
   // "⋯" → Find in page, Headings (each a lazy chunk), Collapse all; YAZ-5498: the full title when the top bar cuts it.
   const writable = typeof text === 'string' && commentsPort !== null
-  const tools = usePageTools(host, { title, path, folds: foldsNow, folding: writable ? folding : null, sticky: writable ? sticky : null, wide: writable ? wide : null })
+  const tools = usePageTools(host, {
+    title,
+    path,
+    folds: foldsNow,
+    folding: writable ? folding : null,
+    sticky: writable ? sticky : null,
+    wide: writable ? wide : null,
+    pageWidth: { value: pageWidthValue, set: changePageWidth },
+  })
   // The Mac's properties chip at the right of the title; the rows open under it, in the page.
   const props = usePageProperties({ path, record, data, door, slot: sameTitle ? propsSlot : null })
 
@@ -203,6 +220,7 @@ export default function PageView({ path: opened, at, heading }: { path: string; 
         const renamed = diff.renamed.find((r) => r.from === path)
         if (renamed !== undefined) {
           moveFolds(vault, path, renamed.to)
+          movePageWidth(vault, path, renamed.to)
           setPath(renamed.to)
         }
         else if (diff.changed.includes(path)) setReads((n) => n + 1)
@@ -398,7 +416,7 @@ export default function PageView({ path: opened, at, heading }: { path: string; 
       chip={pageId !== null && <PageIdChip id={pageId} path={path} />}
       foot={<PageArrows data={data} at={{ kind: 'page', path }} go={app.go} noun="page" />}
     >
-      <article className="reader" aria-label={title} style={look?.style}>
+      <article className="reader" aria-label={title} style={look?.style} data-page-width={pageWidthValue === 'full' ? undefined : pageWidthValue}>
         {/* The properties chip, at the right of the title (before the count, so it is the rightmost). */}
         {props.toggle}
         {/* The comment count, at the top right of the column; a tap goes to the comments at the end. */}

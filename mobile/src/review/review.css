@@ -515,6 +515,7 @@
 }
 
 .review__card {
+  position: relative;
   flex: none;
   min-width: 0;
   padding: 14px 32px 24px;
@@ -1403,5 +1404,38 @@
 @media (prefers-reduced-motion: reduce) {
   .review__card[data-back] {
     animation: none;
+  }
+}
+
+/* YAZ-6848 (Decisions 3 & 3B): on wide screens (>= 720px), center Review card, fade, progress bar, and dock in one
+   shared column (`--review-col-w`, default 720px or narrower vault `--card-text-width`; overridden by `--review-drag-w`
+   when edge-dragged). Base `.review__card` declaration above stays intact for `style.test.ts`. */
+@media (min-width: 720px) {
+  .review {
+    --review-col-w: var(--review-drag-w, min(720px, calc(var(--card-text-width, 100vw) + 64px)));
+  }
+  .review__progress {
+    width: min(calc(100% - 32px), var(--review-col-w));
+    margin: 0 auto;
+  }
+  .review .review__card {
+    width: 100%;
+    max-width: min(100%, var(--review-col-w));
+    margin-inline: auto;
+  }
+  .review__fade {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(min(100% - 32px, var(--review-col-w)) - 2px);
+  }
+  .review__dock {
+    width: min(calc(100% - 32px), var(--review-col-w));
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+  .review__sheet {
+    right: auto;
+    width: min(420px, calc(100% - 20px));
   }
 }

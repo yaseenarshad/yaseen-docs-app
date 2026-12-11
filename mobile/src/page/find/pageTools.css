@@ -77,6 +77,12 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* YAZ-6848: Page width choices only apply on wide screens (>= 720px); hide cleanly on phones. */
+@media (max-width: 719.98px) {
+  .page-tools__wide-only {
+    display: none;
+  }
+}
 
 .find-line {
   display: flex;
@@ -144,6 +150,14 @@
   border-radius: 16px 16px 0 0;
   background: var(--bg);
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.18);
+}
+@media (min-width: 720px) {
+  .headings-sheet {
+    justify-content: center;
+  }
+  .headings-sheet__panel {
+    max-width: 640px;
+  }
 }
 .headings-sheet__head {
   display: flex;

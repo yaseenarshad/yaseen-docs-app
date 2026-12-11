@@ -265,6 +265,12 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   animation: hold-menu-up 0.18s ease-out;
 }
+@media (min-width: 720px) {
+  .hold-menu__sheet {
+    width: min(420px, calc(100% - 16px));
+    margin-inline: auto;
+  }
+}
 .hold-menu__title {
   margin: 6px 12px 4px;
   overflow: hidden;

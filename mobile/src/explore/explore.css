@@ -130,6 +130,7 @@
 /* The body: its own scroll, with its momentum; at its top a drag down moves the sheet (`sheetMotion.ts`). No bounce of
    its own (`none`): the sheet is what moves. */
 .explore-sheet__body {
+  --screen-pad-x: 16px;
   flex: 1 1 0;
   min-height: 0;
   overflow-x: hidden;
@@ -138,7 +139,7 @@
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   /* YAZ-5535: the sheet runs to the screen's foot (no sticky foot under it now): the end of the page clears the home bar. */
-  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding: 0 var(--screen-pad-x) calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
 
 /* The 1 px mark that says the body is at its top. */

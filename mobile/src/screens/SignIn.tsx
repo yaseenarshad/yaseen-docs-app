@@ -122,6 +122,7 @@ export function SignIn({ mode }: { mode: SignInMode }) {
   const title = mode.kind === 'first' ? 'Yaseen Docs' : mode.kind === 'add' ? 'Add a vault' : 'Sign in again'
   return (
     <Frame title={title} back={mode.kind === 'first' || (mode.kind === 'again' && !ready) ? undefined : () => app.go({ type: 'back' })}>
+      <div className="narrow-screen">
       {mode.kind !== 'again' && (step === 'start' || step === 'token') && picking === null && <InstallHint />}
       {picking !== null ? (
         <RepoPicker
@@ -235,6 +236,7 @@ export function SignIn({ mode }: { mode: SignInMode }) {
           )}
         </div>
       )}
+      </div>
     </Frame>
   )
 }

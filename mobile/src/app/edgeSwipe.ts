@@ -13,6 +13,8 @@
 export const EDGE_PX = 20
 /** The part of the screen's width past which a release goes back. */
 export const BACK_FRACTION = 1 / 3
+/** YAZ-6848: cap the slow-drag commit distance on wide tablets so iPad landscape does not require dragging 350+ px. */
+export const BACK_MAX_PX = 180
 /** A flick: the finger leaves at this speed or more (px per ms) to the right. */
 export const FLICK_SPEED = 0.5
 /** A flick must still move this far, so a short twitch at the edge is not a back. */
@@ -74,7 +76,7 @@ export function edgeSwipe(width: () => number): EdgeSwipe {
       // The speed of the last move; a finger that stopped before it lifted is not a flick.
       const dt = Math.max(1, last.t - prev.t)
       const speed = t - last.t > 100 ? 0 : (last.x - prev.x) / dt
-      if (offset >= width() * BACK_FRACTION) return 'back'
+      if (offset >= Math.min(width() * BACK_FRACTION, BACK_MAX_PX)) return 'back'
       if (speed >= FLICK_SPEED && offset >= FLICK_MIN_PX) return 'back'
       return 'stay'
     },

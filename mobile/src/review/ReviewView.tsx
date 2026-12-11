@@ -43,6 +43,7 @@ import { foldStyle, usePlaceFold } from '@client/review/placeFold'
 import { PlaceBubble } from '@client/review/PlaceBubble'
 import { CardActions } from '../cardMenu/lazy'
 import { ZoomRow, useReviewZoom, zoomStyle } from './ReviewZoom'
+import { useReviewCardWidth } from './useCardWidthDrag'
 import { overlayCount } from '../app/browserHistory'
 import { FRIENDS_ENABLED } from '@shared/features'
 import { sanitizeSharedCard } from '@shared/friendsShare'
@@ -454,6 +455,9 @@ function SessionScreen({
   const [menu, setMenu] = useState<'filter' | 'from' | 'more' | 'place' | 'share' | null>(null)
   // YAZ-5706: the card's zoom (the ⋯ menu's Zoom row), kept on this phone.
   const [zoom, setZoom] = useReviewZoom()
+  // YAZ-6848 (Decision 3B): desktop-parity left/right card edge-drag resize on wide screens (>= 720px), session-remembered.
+  const cardEl = useRef<HTMLDivElement>(null)
+  const cardDrag = useReviewCardWidth(cardEl, cardBox)
   const [line, setLine] = useState<Line | null>(null)
   // The answer's "✓ Remembered · … · Undo" stays until the first thing done on the next card (a tap that
   // shows a part, ← or →, the deck drawer); then the hint line is the plain hint again. No timer. Undo stays in ⋯.
@@ -716,8 +720,16 @@ function SessionScreen({
       </div>
     )
 
+  const reviewStyle: CSSProperties | undefined =
+    cardDrag.width !== null || cardLook['--card-text-width'] !== undefined
+      ? ({
+          ...(cardLook['--card-text-width'] !== undefined ? { '--card-text-width': cardLook['--card-text-width'] } : {}),
+          ...(cardDrag.width !== null ? { '--review-drag-w': `${cardDrag.width}px` } : {}),
+        } as CSSProperties)
+      : undefined
+
   return (
-    <div className="review review--mochi" onClickCapture={onTap} onTouchStart={NO_OP}>
+    <div className="review review--mochi" style={reviewStyle} onClickCapture={onTap} onTouchStart={NO_OP}>
       {topBox !== null ? createPortal(top, topBox) : <div className="review__top">{top}</div>}
       <SessionBar session={session} className="review__progress" />
       {answers.lost.length > 0 && <LostAnswers answers={answers} link={link} />}
@@ -735,7 +747,9 @@ function SessionScreen({
           <div ref={cardBox} className="review__stage">
             {/* The card is TEXT for VoiceOver (its question is read; a hidden word stays "Hidden word" until it
                 shows), not one button with a label. The tap is the sighted way; VoiceOver has its own button below. */}
-            <div className="review__card card card-screen" style={{ ...cardLook, ...zoomStyle(zoom) }} data-zoom={zoom > 100 ? 'in' : undefined} data-back={back ? (answeredNow % 2 === 0 ? 'a' : 'b') : undefined}>
+            <div ref={cardEl} className="review__card card card-screen" style={{ ...cardLook, ...zoomStyle(zoom) }} data-zoom={zoom > 100 ? 'in' : undefined} data-back={back ? (answeredNow % 2 === 0 ? 'a' : 'b') : undefined}>
+              <div className="card-resize-edge card-resize-edge--left" aria-hidden="true" onPointerDown={cardDrag.startDrag(-1)} onClick={(e) => e.stopPropagation()} />
+              <div className="card-resize-edge card-resize-edge--right" aria-hidden="true" onPointerDown={cardDrag.startDrag(1)} onClick={(e) => e.stopPropagation()} />
               <div className="review__cardtop">
                 <span className="review__chip" data-new={card.isNew || undefined} title={cardStateText(card, Date.now())}>
                   <i aria-hidden="true" />

@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LOGO_CANVAS, LOGO_CROP, LOGO_SOURCE, iconSvg, pngSize, SPLASH_SCREENS } from './images'
+import { LOGO_CANVAS, LOGO_CROP, LOGO_SOURCE, iconSvg, pngSize, SPLASH_SCREENS, splashFile, splashMedia, splashPixels } from './images'
 import { WORKER_SOURCES, shellFiles } from './pwaPlugin'
 import { freePort } from './freePort'
 
@@ -117,14 +117,16 @@ describe('the page head for iOS', () => {
     }
   })
 
-  it('a splash picture for each iPhone size, light and dark, in the background colour (iOS shows white without one)', () => {
-    expect(SPLASH_SCREENS.length).toBeGreaterThanOrEqual(11)
+  it('a splash picture for each iPhone and iPad size (portrait and landscape), light and dark, in the background colour (iOS shows white without one)', () => {
+    expect(SPLASH_SCREENS.length).toBeGreaterThanOrEqual(23)
     for (const s of SPLASH_SCREENS) {
+      const [w, h] = splashPixels(s)
       for (const scheme of ['light', 'dark'] as const) {
-        const file = `/splash/${scheme}-${s.width * s.ratio}x${s.height * s.ratio}.png`
-        const media = `(device-width: ${s.width}px) and (device-height: ${s.height}px) and (-webkit-device-pixel-ratio: ${s.ratio}) and (orientation: portrait) and (prefers-color-scheme: ${scheme})`
+        const file = splashFile(s, scheme)
+        const media = splashMedia(s, scheme)
         expect(html).toContain(`<link rel="apple-touch-startup-image" media="${media}" href="${file}" />`)
         expect([file, existsSync(join(here, 'public', file))]).toEqual([file, true])
+        expect([file, pngSize(join(here, 'public', file))]).toEqual([file, { width: w, height: h }])
       }
     }
   })

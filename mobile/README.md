@@ -14,9 +14,13 @@ in IndexedDB, and talks only to GitHub. There is no server.
 * **Two copies are fine.** On iOS, Safari and the Home Screen app keep their data apart: each is its own copy of the
   vault, signed in on its own. Both may write: every write is one compare-and-swap commit, again on the newest file
   when the other copy wrote first. Tabs of one browser share one copy; Web Locks let one tab sync a vault at a time.
-* **A computer (or a tablet):** from a window 720 px wide and 560 px tall, the phone layout is a centred column of
-  640 px (`styles.css`); sheets, menus and the full-screen table stay inside it. A phone on its side keeps the full
-  width. Review takes keys: Space or Enter shows the next part, 1 to 4 answer (`src/review/keys.ts`).
+* **Tablets and computers (YAZ-6848):** The app shell fills 100% of the viewport width on every device (no 640 px cage).
+  Pages, folders, search, full-screen tables, and drawings use the full screen width (`24 px` side padding at
+  `>= 720 px`), with a device-local per-page `Page width` control (`Full` · `Medium 900px` · `Narrow 640px`, stored in
+  `localStorage` via `src/store/pageWidthPref.ts`) inside the page `⋯` menu. Review cards/dock and Settings/Sign-in
+  forms center cleanly at `720 px`, and Review / CardView cards support left/right edge-drag resizing for the session
+  (`src/review/useCardWidthDrag.ts`). Review takes keys: Space or Enter shows the next part, 1 to 4 answer
+  (`src/review/keys.ts`).
 * **The sign-in** is one screen, `src/screens/SignIn.tsx` (first sign-in, Add vault, Sign in again). "Sign in with
   GitHub" (YAZ-5645) replaces its token form there.
 * **Safari's 7-day rule:** Safari may delete a site's data after 7 days of Safari use without a visit (not in the
@@ -180,7 +184,7 @@ The names are in `src/dev/fixtures.tsx` and `src/dev/readerFixtures.tsx` (for ex
 
 * **Manifest and head:** `public/manifest.webmanifest` ("Notecard", `standalone`, start and scope `/`) and the iOS tags in
   `index.html` (the 180 px icon, the status bar, `viewport-fit=cover`, `theme-color` for light and dark,
-  `color-scheme`, a splash picture for each iPhone size in light and dark). `publish/site.test.ts` checks them.
+  `color-scheme`, a splash picture for each iPhone and iPad size in light and dark). `publish/site.test.ts` checks them.
 * **Icons and splash pictures:** made from ONE drawing (`iconSvg` in `publish/images.ts`) by
   `npx vite-node mobile/publish/makeIcons.ts` (Chrome with no window draws the icons; the splash pictures are one
   colour). The final icon art is Yaseen's call: change `iconSvg`, run the script again.
@@ -237,8 +241,7 @@ The names are in `src/dev/fixtures.tsx` and `src/dev/readerFixtures.tsx` (for ex
   the service worker, the headers or the update flow.
 * **Layout check:** `npm run mobile:prove-layout` (it builds the fixtures first; `publish/proveLayout.ts`). Chrome with
   no window, at the phone sizes, light and dark: the asks, tables, calendar, tasks, reading look, sheets and folder
-  pages sit inside the screen and the page never scrolls sideways. At 1280 x 800 (a computer): the centred column and
-  everything inside it; the phone's install hint. Run it after a change to a screen's layout.
+  pages sit inside the screen and the page never scrolls sideways. At iPad portrait (820 x 1180), iPad landscape (1180 x 820), and desktop (1280 x 800): the full-width shell and centred Review/Settings columns; the phone's install hint. Run it after a change to a screen's layout.
 * **Sheet drag check (YAZ-5472):** `npm run mobile:prove-smooth` (it builds the fixtures first; `publish/proveSmooth.ts`).
   Chrome with no window drags a sheet with touch and reports layouts, frame gaps and late frames, and where the sheet
   ends. Run it after a change to the sheets or their drag.
